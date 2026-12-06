@@ -170,7 +170,7 @@ Targeted suites: **167 passed, 1 skipped** across the KV estimator, stack
 residency, model manager, backend manifest, browser adapter, native encoder,
 and packaging.
 
-The full `tests/unit` run is **1506 passed, 22 failed, 39 skipped**; those
+The full `tests/unit` run is **1507 passed, 21 failed, 39 skipped**; those
 failures are pre-existing environment gaps (no `torch`, `PIL`, `setuptools`,
 or tokenizer data) plus the known `boxed`/`boxed-fraction` checker cases.
 The one failure caused by this change (`packaged backend manifest`) was fixed
