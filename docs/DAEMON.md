@@ -85,8 +85,11 @@ GET  /v1/aliases/{name}/resolve
 ```
 
 Eviction selects least-recently-used, unpinned instances with no active
-requests.  `/v1/aliases` is the registry today; live chat alias routing is the
-next slice.
+requests; applied-stack tiers and pinned models are excluded.  The curated
+OpenAI route (`/v1/openai/chat/completions`) resolves an alias or concrete
+loaded key to that instance directly, and brackets the request so eviction
+cannot select it mid-flight.  A load that hits an OOM estimate evicts idle
+models for the incoming size and retries once.
 
 ## OpenAI clients
 

@@ -767,6 +767,22 @@ def create_app(
             raise HTTPException(502, f"cannot list models from upstream: {exc}")
         if not ids and getattr(provider, "model", None):
             ids = [provider.model]
+        extra: list[str] = []
+        manager = getattr(st, "models", None)
+        if manager is not None:
+            try:
+                for row in manager.residency():
+                    extra += [str(row.get("key") or ""),
+                              Path(str(row.get("model") or "")).stem]
+            except Exception:  # noqa: BLE001 - listing must not fail the probe
+                pass
+        aliases = getattr(st, "aliases", None)
+        if aliases is not None:
+            try:
+                extra += [row["name"] for row in aliases.list()]
+            except Exception:  # noqa: BLE001
+                pass
+        ids = sorted({m for m in [*ids, *extra] if m})
         return {"object": "list",
                 "data": [{"id": m, "object": "model"} for m in ids]}
 
@@ -808,15 +824,32 @@ def create_app(
         if not query.strip():
             raise HTTPException(422, "no user message with text content")
         cid = _openai_conversation_key(payload, request)
-        try:
-            provider = st.registry.resolve(None)
-        except LookupError:
-            raise HTTPException(
-                502, "no provider configured; configure one via /v1/provider/config "
-                     "or providers.local.json")
-        base_url = provider.base_url.rstrip("/")
-        headers = {"Authorization": f"Bearer {provider.api_key or 'lm-studio'}",
-                   **provider.extra_headers}
+        manager = getattr(st, "models", None)
+        aliases = getattr(st, "aliases", None)
+        route = None
+        requested = payload.get("model") or ""
+        if manager is not None and requested:
+            try:
+                route = manager.route(str(requested), aliases=aliases)
+            except RuntimeError as exc:
+                raise HTTPException(503, str(exc)) from exc
+        if route is not None:
+            base_url = str(route["base_url"]).rstrip("/")
+            headers = {"Authorization": "Bearer lm-studio"}
+            upstream_model = str(route["model"])
+            model_key = str(route["key"])
+        else:
+            try:
+                provider = st.registry.resolve(None)
+            except LookupError:
+                raise HTTPException(
+                    502, "no provider configured; configure one via "
+                         "/v1/provider/config or providers.local.json")
+            base_url = provider.base_url.rstrip("/")
+            headers = {"Authorization": f"Bearer {provider.api_key or 'lm-studio'}",
+                       **provider.extra_headers}
+            upstream_model = provider.model or payload.get("model") or "local"
+            model_key = ""
         splinter = st.splinter_for(cid, payload.get("config"), with_backend=False)
         # Budget guard / forward window: Unsloth Studio proxies its ENTIRE
         # thread history, which can exceed the upstream context (observed:
@@ -871,7 +904,7 @@ def create_app(
         stream = bool(payload.get("stream"))
         upstream = {
             **payload,
-            "model": provider.model or payload.get("model") or "local",
+            "model": upstream_model,
             "stream": stream,
             "messages": [{"role": "system", "content": merged_sys}] + body_msgs,
         }
@@ -889,21 +922,30 @@ def create_app(
             return stored
 
         return {"base_url": base_url, "headers": headers,
-                "upstream": upstream, "stream": stream, "observe": observe}
+                "upstream": upstream, "stream": stream, "observe": observe,
+                "model_key": model_key}
 
     def _openai_chat_once(ctx: dict) -> dict:
         """One non-stream upstream call; the reply is observed on the way out."""
-        resp = requests.post(
-            f"{ctx['base_url']}/v1/chat/completions", json=ctx["upstream"],
-            headers=ctx["headers"], timeout=600,
-        )
-        resp.raise_for_status()
-        data = resp.json()
+        manager = getattr(st, "models", None)
+        key = ctx.get("model_key") or ""
+        if manager is not None and key:
+            manager.begin_request(key)
         try:
-            ctx["observe"](data["choices"][0]["message"]["content"] or "")
-        except (KeyError, IndexError):
-            pass
-        return data
+            resp = requests.post(
+                f"{ctx['base_url']}/v1/chat/completions", json=ctx["upstream"],
+                headers=ctx["headers"], timeout=600,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            try:
+                ctx["observe"](data["choices"][0]["message"]["content"] or "")
+            except (KeyError, IndexError):
+                pass
+            return data
+        finally:
+            if manager is not None and key:
+                manager.end_request(key)
 
     def _openai_chat_chunks(ctx: dict):
         """Yield ("chunk", parsed) per upstream SSE frame and ("done", None)
@@ -911,6 +953,10 @@ def create_app(
         reply is observed once the stream ends - the same contract the chat
         endpoint always had, now shared with the Responses shim."""
         parts: list[str] = []
+        manager = getattr(st, "models", None)
+        key = ctx.get("model_key") or ""
+        if manager is not None and key:
+            manager.begin_request(key)
         try:
             resp = requests.post(
                 f"{ctx['base_url']}/v1/chat/completions", json=ctx["upstream"],
@@ -937,6 +983,9 @@ def create_app(
                 yield "chunk", chunk
         except Exception as exc:  # noqa: BLE001 - surfaced as an SSE error event
             yield "error", exc
+        finally:
+            if manager is not None and key:
+                manager.end_request(key)
         ctx["observe"]("".join(parts))
 
     @app.post("/v1/openai/chat/completions")

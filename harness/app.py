@@ -81,7 +81,8 @@ from cortex.splinter import Splinter
 from experiments.model_probe import _list_models, probe_model
 from harness.hardware import (disk_summary, non_display_index,
                                parse_visible_indices)
-from harness.models import drain_slots, page_cache_share, prefetch_weights
+from harness.models import (OutOfMemoryError, drain_slots, page_cache_share,
+                            prefetch_weights)
 from harness.models import LlamaServerManager
 from harness.roles import (
     DEFAULT_PLACEMENTS as DEFAULT_ROLE_PLACEMENTS,
@@ -917,6 +918,10 @@ class _State:
             self.state_dir.mkdir(parents=True, exist_ok=True)
         self.registry = ProviderRegistry()
         self.engines = EngineRegistry()
+        # Serving-core seams (v0.3): the host installs these after creating
+        # the manager/alias store; splinter's OpenAI proxy reads them.
+        self.models = None
+        self.aliases = None
         # One drone per encoder choice: the Global tab can swap the model
         # at any time and the next conversation gets a drone for the new
         # choice.  The old ones are kept (a handful), so switching back
@@ -2554,6 +2559,8 @@ def create_app(
     alias_store = AliasStore(
         Path(st.state_dir or "harness_state") / "serve" / "aliases.json")
     app.state.aliases = alias_store
+    st.models = models_manager
+    st.aliases = alias_store
 
     # Local Stack Control (LSC): the §B3 router is a factory (T38) and this is
     # the single integration mount (T44).  The manager shares the app's
@@ -2562,6 +2569,25 @@ def create_app(
     stack_manager = StackManager(models_manager)
     app.state.stack_manager = stack_manager
     app.include_router(create_stack_router(stack_manager))
+
+    def _stack_instance_keys() -> list[str]:
+        try:
+            return [str(tier.get("key")) for tier in
+                    stack_manager.status().get("tiers") or []
+                    if tier.get("key")]
+        except Exception:  # noqa: BLE001 - a broken stack must not block a load
+            return []
+
+    def _local_model_gb(name: Optional[str]) -> float:
+        if not name:
+            return 0.0
+        try:
+            path = models_manager.resolve_model(str(name))
+            if path is not None and Path(path).is_file():
+                return Path(path).stat().st_size / (1024 ** 3)
+        except Exception:  # noqa: BLE001 - size is best-effort
+            pass
+        return 0.0
 
     # Cascade pilot (Track C): the console contract.  The router wraps
     # harness.cascade and the experiments/cascade run artifacts; it is a
@@ -4093,13 +4119,9 @@ def create_app(
         # The applied stack owns its resident tiers: do not evict them behind
         # its back, even when they are not individually pinned.
         exclude = list(req.exclude)
-        try:
-            for tier in stack_manager.status().get("tiers") or []:
-                key = str(tier.get("key") or "")
-                if key and key not in exclude:
-                    exclude.append(key)
-        except Exception:  # noqa: BLE001 - a broken stack must not block eviction
-            pass
+        for key in _stack_instance_keys():
+            if key not in exclude:
+                exclude.append(key)
         return models_manager.evict(req.target_gb, exclude=exclude,
                                     dry_run=req.dry_run)
 
@@ -4165,33 +4187,30 @@ def create_app(
         ctx_size = req.ctx_size if req.ctx_size is not None else launch.get("ctx_size", 8192)
         ngl = req.ngl if req.ngl is not None else launch.get("ngl", 999)
         threads = req.threads if req.threads is not None else launch.get("threads")
-        try:
-            env = None
-            visible = req.visible_devices
-            if not visible:
-                # a launch that does not name a card takes the spare one:
-                # the display's card belongs to the desktop, and taking it
-                # makes the window stutter (or fails outright when the
-                # display's VRAM is nearly full)
-                spare = non_display_index()
-                if spare is not None:
-                    visible = str(spare)
-            if visible:
-                vis_env = ("CUDA_VISIBLE_DEVICES"
-                           if (req.backend or "").strip().lower() == "cuda"
-                           else "HIP_VISIBLE_DEVICES")
-                env = {vis_env: visible}
-            # Ask the kernel to read the weights into the page cache
-            # first: a model that fits in the cache (the 35B is 11 GB,
-            # the cache is 13) then starts warm instead of streaming
-            # itself off the disk.  The kernel reads at its own pace and
-            # takes the pages back when the machine needs the RAM.
-            if req.model:
-                try:
-                    prefetch_weights(str(req.model))
-                except Exception:  # noqa: BLE001 - a warm-up is a nicety
-                    pass
-            info = models_manager.load(
+        env = None
+        visible = req.visible_devices
+        if not visible:
+            # a launch that does not name a card takes the spare one:
+            # the display's card belongs to the desktop, and taking it
+            # makes the window stutter (or fails outright when the
+            # display's VRAM is nearly full)
+            spare = non_display_index()
+            if spare is not None:
+                visible = str(spare)
+        if visible:
+            vis_env = ("CUDA_VISIBLE_DEVICES"
+                       if (req.backend or "").strip().lower() == "cuda"
+                       else "HIP_VISIBLE_DEVICES")
+            env = {vis_env: visible}
+        # Ask the kernel to read the weights into the page cache first.
+        if req.model:
+            try:
+                prefetch_weights(str(req.model))
+            except Exception:  # noqa: BLE001 - a warm-up is a nicety
+                pass
+
+        def _load() -> dict:
+            return models_manager.load(
                 model=req.model, hf_repo=req.hf_repo, hf_file=req.hf_file,
                 key=req.key, port=req.port, ctx_size=ctx_size,
                 ngl=("auto" if req.auto_fit else ngl),
@@ -4202,6 +4221,20 @@ def create_app(
                 pooling=req.pooling.strip().lower() if req.pooling else None,
                 mmproj=req.mmproj,
             )
+
+        load_eviction = None
+        try:
+            try:
+                info = _load()
+            except OutOfMemoryError as exc:
+                need = _local_model_gb(req.model)
+                if need <= 0:
+                    raise
+                load_eviction = models_manager.evict(
+                    need, exclude=_stack_instance_keys())
+                if not load_eviction.get("evicted"):
+                    raise
+                info = _load()
         except RuntimeError as exc:
             message = str(exc)
             code = 502
@@ -4220,8 +4253,11 @@ def create_app(
                 key=info["key"], claim_default=bool(req.claim_default),
             )
             save_registry(st.registry, st.providers_file)
-        return {**info, "provider": prov_name,
-                "provider_registered": bool(req.register_provider)}
+        out = {**info, "provider": prov_name,
+               "provider_registered": bool(req.register_provider)}
+        if load_eviction is not None:
+            out["evicted_for_load"] = load_eviction
+        return out
 
     def _strata_repo() -> str:
         """The Strata checkout: the setting, else the sibling checkout.

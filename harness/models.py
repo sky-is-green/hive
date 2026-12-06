@@ -1620,6 +1620,62 @@ class LlamaServerManager:
             inst.last_used = time.time()
             return True
 
+    def begin_request(self, key: str) -> bool:
+        """Account for one in-flight request so eviction skips the instance."""
+        with self._lock:
+            inst = self._instances.get(str(key))
+            if inst is None:
+                return False
+            inst.active_requests += 1
+            inst.last_used = time.time()
+            return True
+
+    def end_request(self, key: str) -> None:
+        with self._lock:
+            inst = self._instances.get(str(key))
+            if inst is not None:
+                inst.active_requests = max(0, inst.active_requests - 1)
+                inst.last_used = time.time()
+
+    def _match_instance(self, name: str) -> Optional[ServerInstance]:
+        wanted = str(name or "").strip()
+        if not wanted:
+            return None
+        for inst in self._instances.values():
+            if wanted in (inst.key, inst.model):
+                return inst
+            if Path(inst.model).stem == wanted:
+                return inst
+        return None
+
+    def route(self, name: str, *, aliases=None) -> Optional[dict]:
+        """Resolve ``name`` to one loaded instance (or None for a plain miss).
+
+        An alias name must have at least one loaded target; a missing alias
+        target is a hard error rather than a silent fallback to another model.
+        """
+        alias = None
+        if aliases is not None:
+            try:
+                alias = aliases.get(name)
+            except Exception:  # noqa: BLE001 - an HF id is not an alias name
+                alias = None
+        targets = list(alias.targets) if alias else [str(name or "")]
+        with self._lock:
+            self._prune_dead()
+            for target in targets:
+                inst = self._match_instance(target)
+                if inst is not None:
+                    row = inst.to_dict()
+                    row["target"] = target
+                    row["alias"] = alias.name if alias else None
+                    return row
+        if alias:
+            raise RuntimeError(
+                f"alias {alias.name!r} has no loaded target "
+                f"(tried {', '.join(targets)}); load one first")
+        return None
+
     def residency(self) -> list[dict]:
         """Live instances with pin/idle/size facts, least-recent first."""
         with self._lock:

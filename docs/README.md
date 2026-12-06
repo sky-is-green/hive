@@ -47,7 +47,7 @@ Start here:
 | Area | Docs |
 |---|---|
 | Lemonade feature decisions and serving direction | [LEMONADE-DECISIONS.md](LEMONADE-DECISIONS.md) |
-| v0.3 aliases, residency, shims, and MCP gateway | [V0.3-SERVING-CORE.md](V0.3-SERVING-CORE.md) |
+| v0.3 aliases, residency, pre-load eviction, and MCP gateway | [V0.3-SERVING-CORE.md](V0.3-SERVING-CORE.md) |
 | DSH upstream review and upgrade risks | [DSH-UPSTREAM.md](DSH-UPSTREAM.md) |
 
 ## Showcase readiness

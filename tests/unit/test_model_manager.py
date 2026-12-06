@@ -1258,3 +1258,77 @@ def test_residency_pin_alias_and_evict_endpoints(client):
     done = c.post("/v1/residency/evict", json={"target_gb": 1.0}).json()
     assert done["evicted"]
     assert c.delete("/v1/aliases/pair").json()["removed"] == "pair"
+
+
+def test_alias_chat_routes_to_the_loaded_instance(client, monkeypatch):
+    c, app = client
+    (app.state.models.models_dir / "a.gguf").write_bytes(b"x")
+    info = c.post("/v1/server/start", json={"model": "a.gguf", "key": "a"}).json()
+    c.post("/v1/aliases", json={"name": "pair", "targets": ["a"]})
+
+    class FakeUpstream:
+        def __call__(self, url, json=None, headers=None, stream=False,
+                     timeout=None):
+            self.url = url
+            self.payload = json
+            return self
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"choices": [{"index": 0, "message": {
+                "role": "assistant", "content": "routed"}}]}
+
+    fake = FakeUpstream()
+    monkeypatch.setattr("splinter.server.requests.post", fake)
+    r = c.post("/v1/openai/chat/completions", json={
+        "model": "pair",
+        "messages": [{"role": "user", "content": "hello"}],
+    })
+    assert r.status_code == 200, r.text
+    assert r.json()["choices"][0]["message"]["content"] == "routed"
+    assert fake.url == f"http://127.0.0.1:{info['port']}/v1/chat/completions"
+    assert fake.payload["model"] == "a"
+    row = c.get("/v1/residency").json()["instances"][0]
+    assert row["active_requests"] == 0
+    assert row["idle_s"] < 5
+
+
+def test_alias_chat_refuses_when_no_target_is_loaded(client):
+    c, _app = client
+    c.post("/v1/aliases", json={"name": "cold", "targets": ["missing"]})
+    r = c.post("/v1/openai/chat/completions", json={
+        "model": "cold", "messages": [{"role": "user", "content": "hi"}]})
+    assert r.status_code == 503
+    assert "no loaded target" in r.text
+
+
+def test_server_start_evicts_idle_models_on_oom_then_retries(
+        client, monkeypatch):
+    from harness.models import OutOfMemoryError
+
+    c, app = client
+    models_dir = app.state.models.models_dir
+    (models_dir / "old.gguf").write_bytes(b"x")
+    (models_dir / "new.gguf").write_bytes(b"x")
+    first = c.post("/v1/server/start", json={"model": "old.gguf", "key": "old"})
+    assert first.status_code == 200, first.text
+
+    original = app.state.models.load
+    calls = []
+
+    def flaky(**kwargs):
+        if kwargs.get("model") == "new.gguf" and not calls:
+            calls.append(1)
+            raise OutOfMemoryError("not enough VRAM for the test")
+        return original(**kwargs)
+
+    monkeypatch.setattr(app.state.models, "load", flaky)
+    r = c.post("/v1/server/start", json={"model": "new.gguf", "key": "new"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["key"] == "new"
+    evicted = body["evicted_for_load"]["evicted"]
+    assert [row["key"] for row in evicted] == ["old"]
+    assert {row["key"] for row in c.get("/v1/residency").json()["instances"]} == {"new"}

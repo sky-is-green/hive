@@ -108,3 +108,13 @@ def test_evict_zero_does_nothing(tmp_path):
     mgr = _manager(tmp_path)
     assert mgr.evict(0)["evicted"] == []
     assert len(mgr._instances) == 3
+
+
+def test_active_requests_are_not_evicted(tmp_path):
+    mgr = _manager(tmp_path)
+    assert mgr.begin_request("c") is True
+    plan = mgr.evict(100.0, dry_run=True)
+    assert "c" not in [row["key"] for row in plan["evicted"]]
+    mgr.end_request("c")
+    assert "c" in [row["key"] for row in
+                   mgr.evict(100.0, dry_run=True)["evicted"]]
