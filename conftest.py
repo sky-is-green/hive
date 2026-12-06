@@ -227,3 +227,10 @@ else:
     _real_package = importlib.import_module(PACKAGE_NAME)
     sys.modules.setdefault(LEGACY_PACKAGE_NAME, _real_package)
     sys.meta_path.insert(0, LegacyAliasFinder(LEGACY_PACKAGE_NAME, PACKAGE_NAME))
+
+
+def pytest_collection_modifyitems(config, items):
+    """Apply the test-area markers from ``tests/_groups.py``."""
+    from tests._groups import pytest_collection_modifyitems as mark
+
+    mark(config, items)

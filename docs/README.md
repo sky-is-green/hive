@@ -5,6 +5,7 @@ Start here:
 | Need | Read |
 |---|---|
 | install the Rust runtime and Python reference | [INSTALL.md](INSTALL.md) |
+| run the suite by area, and the test contract | [../tests/README.md](../tests/README.md) |
 | serve, inspect, and stop stacks | [CLI.md](CLI.md) |
 | run the daemon and Studio API | [DAEMON.md](DAEMON.md) |
 | migrate from the Python `hive` | [MIGRATION-HIVE.md](MIGRATION-HIVE.md) |
