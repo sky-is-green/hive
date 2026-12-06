@@ -103,6 +103,7 @@ def _stop(pidfile: Path) -> int:
         return 0
     raw = pidfile.read_text().strip()
     llama_pids: list[int] = []
+    encoder_pid = None
     try:
         record = json.loads(raw)  # {"pid": ..., "llama_pids": [...]} (or legacy)
         pid = int(record["pid"])
@@ -110,8 +111,17 @@ def _stop(pidfile: Path) -> int:
         if legacy:
             llama_pids.append(int(legacy))
         llama_pids += [int(p) for p in record.get("llama_pids", []) or []]
+        if record.get("encoder_pid"):
+            encoder_pid = int(record["encoder_pid"])
     except (ValueError, TypeError):
         pid = int(raw)
+    if encoder_pid:
+        try:
+            import psutil
+
+            psutil.Process(encoder_pid).terminate()
+        except Exception:  # noqa: BLE001 - already gone
+            pass
     for llama_pid in llama_pids:
         try:
             import psutil
@@ -269,15 +279,16 @@ def main(argv: list[str] | None = None) -> int:
             _wait_and_open(open_url)
         return 0
 
+    encoder_service = None
     if not args.mock:
         # The Python sidecar has no Rust daemon in front of it: if the native
         # encoder is installed, start it here so memory works without torch.
         from harness.native_encoder import ensure_native_encoder
 
-        service = ensure_native_encoder(log_dir=log_dir)
-        if service is not None:
-            print(f"Native encoder: {service.url}"
-                  + (" (reused)" if service.reused else ""), flush=True)
+        encoder_service = ensure_native_encoder(log_dir=log_dir)
+        if encoder_service is not None:
+            print(f"Native encoder: {encoder_service.url}"
+                  + (" (reused)" if encoder_service.reused else ""), flush=True)
 
     kwargs = {
         "providers_file": providers_path(args.providers_file or None),
@@ -329,8 +340,11 @@ def main(argv: list[str] | None = None) -> int:
         try:
             llama_pids = [i["pid"] for i in
                           app.state.models.status()["instances"] if i["pid"]]
-            pidfile.write_text(json.dumps({"pid": os.getpid(),
-                                           "llama_pids": llama_pids}))
+            pidfile.write_text(json.dumps({
+                "pid": os.getpid(),
+                "llama_pids": llama_pids,
+                "encoder_pid": encoder_service.pid if encoder_service else None,
+            }))
         except Exception:  # noqa: BLE001 - pidfile is best-effort
             pass
 
@@ -345,6 +359,10 @@ def main(argv: list[str] | None = None) -> int:
         uvicorn.run(app, host=args.host, port=args.port,
                     log_level="info", reload=args.reload)
     finally:
+        # `atexit` is not reached when uvicorn is stopped by a signal, so
+        # stop the encoder explicitly; a reused service is left alone.
+        if encoder_service is not None:
+            encoder_service.stop()
         _remove_descriptor(descriptor)
     return 0
 

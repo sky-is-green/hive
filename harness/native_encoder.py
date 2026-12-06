@@ -109,6 +109,18 @@ def encoder_binary() -> Optional[Path]:
     return None
 
 
+def _die_with_parent() -> None:
+    """Linux: make the kernel SIGTERM this child when the sidecar exits."""
+    try:
+        import ctypes
+        import signal
+
+        libc = ctypes.CDLL("libc.so.6", use_errno=True)
+        libc.prctl(1, int(signal.SIGTERM))  # PR_SET_PDEATHSIG
+    except Exception:  # noqa: BLE001 - optional hardening, never fatal
+        pass
+
+
 def ensure_native_encoder(*, log_dir: Optional[Path] = None,
                           port: Optional[int] = None) -> Optional[EncoderService]:
     """Wire the sidecar to a healthy native encoder, starting one if needed.
@@ -150,7 +162,10 @@ def ensure_native_encoder(*, log_dir: Optional[Path] = None,
     if os.name == "nt":
         kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
     else:
+        # Even a hard-killed sidecar must not orphan the encoder: Linux sends
+        # SIGTERM to the child when its parent dies (PR_SET_PDEATHSIG).
         kwargs["start_new_session"] = False
+        kwargs["preexec_fn"] = _die_with_parent
     try:
         proc = subprocess.Popen(
             [str(binary), "serve", "--host", "127.0.0.1", "--port", str(use_port)],
