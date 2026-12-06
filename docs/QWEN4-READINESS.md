@@ -2,7 +2,8 @@
 
 Branch `qwen4-showcase-readiness` (not pushed). Environment: Python 3.13
 `../hive-venv`, Vulkan llama.cpp **b13023**, models under `models/gguf`, native
-encoder under `models/encoder`. Code fixes: **`5326294`**.
+encoder under `models/encoder`. Code fixes: **`5326294`**, plus **`43d2afc`**
+(encoder stops with the sidecar; no orphan on `:8172`).
 
 | ID | State | Evidence |
 |---|---|---|
