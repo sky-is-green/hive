@@ -43,7 +43,9 @@ def test_enable_medium_wires_real_medium_drone():
 def test_enable_medium_false_uses_placeholder():
     config = SplinterConfig(enable_medium=False)
     h = Splinter(config=config, ultra=FakeUltraSmall(), backend=None)
-    assert callable(h.medium._score_pair_fn)  # placeholder, cheap
+    scores = h.medium.score("q", ["a", "b"])
+    assert [score.relevance_score for score in scores] == [0.5, 0.5]
+    assert h.medium.mode == "cross"
 
 
 def test_store_grows_across_turns():
@@ -182,8 +184,12 @@ def test_logging_correlation_ids(tmp_path):
 def test_latency_breakdown_populated():
     h = _hive()
     r = h.process_turn("q")
-    for key in ("remembrance_ms", "scoring_ms", "dedup_ms", "drift_ms", "decay_ms", "select_ms", "assembly_total_ms"):
+    keys = ("remembrance_ms", "scoring_ms", "dedup_ms", "drift_ms",
+            "decay_ms", "select_ms", "assembly_total_ms")
+    for key in keys:
         assert key in r.timings
+        assert isinstance(r.timings[key], (int, float))
+        assert r.timings[key] >= 0.0
 
 
 class _FailingBackend:

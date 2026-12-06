@@ -8,6 +8,7 @@ patched — no binary, GPU, or network needed.
 import json
 import os
 import socket
+import sys
 import threading
 import time
 from pathlib import Path
@@ -1224,10 +1225,34 @@ def test_stop_stale_server_port_free(tmp_path):
                                                         "reason": "port free"}
 
 
-def test_competing_gpu_processes_is_a_list():
+def test_competing_gpu_processes_filters_to_llama_servers(monkeypatch):
     import harness.models as mm
 
-    assert isinstance(mm.competing_gpu_processes(), list)
+    class Proc:
+        def __init__(self, pid, name):
+            self.info = {"pid": pid, "name": name}
+
+    class Vanished:
+        @property
+        def info(self):
+            raise RuntimeError("process vanished")
+
+    class FakePsutil:
+        @staticmethod
+        def process_iter(fields):
+            return [
+                Proc(os.getpid(), "llama-server"),  # self is ignored
+                Proc(101, "llama-server"),
+                Proc(102, "llama-cpp"),
+                Proc(103, "python"),
+                Vanished(),
+            ]
+
+    monkeypatch.setitem(sys.modules, "psutil", FakePsutil)
+    assert mm.competing_gpu_processes() == [
+        {"pid": 101, "name": "llama-server"},
+        {"pid": 102, "name": "llama-cpp"},
+    ]
 
 
 # ---------------------------------------------------------------------------

@@ -96,7 +96,10 @@ def test_inflight_conversations_are_never_evicted(env):
     # it is the least recently touched
     st.begin("k0")
     c.post("/v1/splinter/curate", json={"query": "new", "conversation_id": "k-new"})
-    assert "k0" in st.hives
+    assert "k0" in st.hives              # in-flight survives
+    assert "k-new" in st.hives
+    assert "k1" not in st.hives          # the least-recently-touched idle hive
+    assert len(st.hives) == 5
     st.end("k0")
 
 
@@ -119,6 +122,25 @@ def test_download_registry_prunes_finished_jobs(env, monkeypatch):
     statuses = manager.downloads_status()
     finished = [s for s in statuses if s["state"] in ("done", "error")]
     assert len(finished) <= 20  # finished jobs prune; active ones stay
+
+
+def test_download_registry_keeps_the_newest_twenty(env):
+    _c, app = env
+    manager = app.state.models
+    from harness.models import DownloadJob
+
+    manager._downloads.clear()
+    for i in range(25):
+        job = DownloadJob(f"r{i}:f{i}.gguf", f"r{i}", f"f{i}.gguf")
+        job.state = "done"
+        job.started_at = float(i)
+        manager._downloads[job.key] = job
+
+    statuses = manager.downloads_status()
+    assert len(statuses) == 20
+    assert {s["key"] for s in statuses} == {
+        f"r{i}:f{i}.gguf" for i in range(5, 25)
+    }
 
 
 def test_memory_probe_endpoint(env):

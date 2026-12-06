@@ -63,8 +63,8 @@ use `pytest.importorskip` or a marked skip with the dependency named.
 
 ## Current baseline
 
-- Full unit suite locally: **1586 passed, 44 skipped, 0 failed**.
-- Full unit + integration locally: **1711 passed, 57 skipped, 0 failed**.
+- Full unit suite locally: **1587 passed, 44 skipped, 0 failed**.
+- Full unit + integration locally: **1712 passed, 57 skipped, 0 failed**.
 - Conformance locally with the Rust binaries built: **81 passed, 19 skipped,
   0 failed**. The skips are the explicit live-engine/Hugging Face opt-ins (17)
   and the sentence-transformers encoder oracle (2); CI installs torch and runs
