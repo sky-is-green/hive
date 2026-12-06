@@ -601,6 +601,38 @@ def test_agent_honors_an_explicit_dsh_home(agent_client, monkeypatch,
     assert FakeHarness.instances[-1].kwargs["dsh_home"] == str(home)
 
 
+def test_agent_passes_the_generated_patch_not_a_dead_env_var(
+        agent_client, tmp_path):
+    """HIVE-Q4/DSH: profile rows go through --patch, not DSH_CORDIS_CONFIG."""
+    c, app = agent_client
+    patch = tmp_path / "lsc-stack-test.yml"
+    patch.write_text('- {"id": "session-persistence-jsonl", '
+                     '"config": {"root": "/tmp/sessions"}}\n',
+                     encoding="utf-8")
+    app.state.agent._runtime_config = lambda: str(patch)
+    app.state.agent._harness = None
+    app.state.agent._target = None
+    _configure_provider(c, "http://mock-llama")
+
+    with c.stream("POST", "/v1/agent/stream", json={
+        "message": "one", "conversation_id": "c-patch"}) as r:
+        r.read()
+
+    kwargs = FakeHarness.instances[-1].kwargs
+    assert kwargs["patches"] == (str(patch),)
+    assert "DSH_CORDIS_CONFIG" not in kwargs["env"]
+    assert "DSH_SESSION_ROOT" not in kwargs["env"]
+
+
+def test_runtime_env_no_longer_carries_removed_dsh_vars():
+    import harness.agent as agent_module
+
+    env = agent_module._runtime_env()
+    assert "DSH_CORDIS_CONFIG" not in env
+    assert "DSH_SESSION_ROOT" not in env
+    assert env["DSH_PERMISSION_MODE"] == "workspace-write"
+
+
 def test_agent_refuses_a_bundled_runtime_with_a_broken_hook(
         tmp_path, monkeypatch):
     import harness.agent as agent_module

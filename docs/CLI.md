@@ -394,7 +394,7 @@ the hook, the agent refuses to start. `DSH_HOME` selects the runtime home, and
 demonstrably loaded the hook (external preflight, or the bundled runtime's
 start-up stderr check).
 The live hook test has passed against both the source-built DSH runtime and
-DSH 0.2.1-rc.2. See [the gateway document](TOOL-GATEWAY.md).
+DSH 0.2.1-rc.2 and 0.2.2-rc.5. See [the gateway document](TOOL-GATEWAY.md).
 
 ```bash
 hive sandbox status

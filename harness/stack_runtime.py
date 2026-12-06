@@ -13,65 +13,33 @@ exactly that gap from ``StackManager.status()``:
   ``agentOptions`` route children to that tier, capped at delegation depth 0
   so a worker cannot spawn further children.
 
-The output is the runtime *profile* config: the caller's base profile text
-(the SDK's bundled default, or an explicit ``DSH_CORDIS_CONFIG``) with the
-generated rows appended.  Each appended row is a JSON flow mapping — JSON is
-valid YAML — so the module needs no YAML dependency and never re-serialises
-the base profile (which carries ``!!js`` tags a round-trip would lose).
+The output is a **patch overlay**, not a full profile.  DSH layers a named
+profile's bundles, its ``cordis.patch.yml``, the home patch, and then any
+``--patch`` files; Hive's generated rows belong in that last layer.  Each row
+is a JSON flow mapping — JSON is valid YAML — so the module needs no YAML
+dependency and never re-serialises the profile.
 
 ``dsh`` config is list-of-plugin rows: a row whose ``id`` matches one the
-base bundle mounted replaces that row's config (last write wins).  The
-generated ``llm-pi-ai`` row therefore flips the dormant adapter live with our
-routes; the tool rows are new ids.
+profile mounted replaces that row's config (last write wins).  The generated
+``llm-pi-ai`` row therefore flips the dormant adapter live with our routes;
+the tool rows are new ids.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
-#: Face adapter row the profile patches.  The bundled default already mounts
-#: it, and the loader rejects a second row with the same id — so the generated
-#: profile injects config into that existing row instead of appending one.
-DEEPSEEK_ROW_ID = "llm-deepseek"
-
-#: Face reasoning effort the generated profile requests.  The adapter default
-#: is ``high``, which several llama.cpp chat templates reject outright (the
-#: ternary Bonsai template accepts only xhigh/medium/low and raises a Jinja
-#: exception otherwise); ``low`` is accepted by both families and keeps face
-#: turns terse, which is what delegation wants.
+#: Face reasoning effort Hive patches into the profile.  The adapter default
+#: is ``high``, which several llama.cpp chat templates reject outright;
+#: ``low`` is accepted by both families and keeps face turns terse.  This is a
+#: patch row, not an SDK initialize option: tier providers are custom pi-ai
+#: routes whose models may not advertise a reasoning-effort capability.
+REASONING_ROW_ID = "llm-deepseek"
 REASONING_EFFORT = "low"
-
-
-def _patch_deepseek_reasoning(text: str) -> str:
-    """Inject ``reasoningEffort`` into the existing ``llm-deepseek`` row.
-
-    Best-effort and format-tolerant for the shapes the bundled default uses
-    (``- id: llm-deepseek`` followed by a ``name:`` line and no config): a row
-    that already carries a config is left untouched, and so is a base without
-    the row at all.
-    """
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        if line.strip() != f"- id: {DEEPSEEK_ROW_ID}":
-            continue
-        j = i + 1
-        while j < len(lines) and not lines[j].startswith("- "):
-            if lines[j].strip().startswith("config:"):
-                return text  # caller already configured this row
-            j += 1
-        insert_at = i + 1
-        if insert_at < len(lines) and lines[insert_at].strip().startswith("name:"):
-            insert_at += 1
-        lines[insert_at:insert_at] = [
-            "  config:", f"    reasoningEffort: {REASONING_EFFORT}",
-        ]
-        return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
-    return text
 
 
 #: dsh plugin module names (the base bundle ships them; we mount/configure).
@@ -84,12 +52,23 @@ SUBAGENT_SPAWN_PLUGIN = "@deepseek-ai/dsh-subagent-spawn-in-process"
 #: runtime refuses to boot ("waiting for service: subagents").
 SUBAGENT_SERVICE_PLUGIN = "@deepseek-ai/dsh-subagent"
 
+#: The profile-owned JSONL session store.  DSH no longer reads
+#: ``DSH_SESSION_ROOT``; the generated patch sets this row's ``root`` so Hive's
+#: durable-session scans and DSH's writes agree.
+SESSION_PERSISTENCE_ROW_ID = "session-persistence-jsonl"
+SESSION_PERSISTENCE_PLUGIN = "@deepseek-ai/dsh-session-persistence-jsonl"
+
 #: Row id of the dormant pi-ai adapter in the dsh base bundle.  Reusing the id
 #: replaces that row's (empty) config instead of mounting a second adapter.
 PI_AI_ROW_ID = "llm-pi-ai"
 
 #: pi-ai protocol name for OpenAI chat-completions endpoints (llama-server).
 OPENAI_COMPLETIONS_API = "openai-completions"
+
+#: Credential env the generated routes resolve.  The SDK sets this from the
+#: provider's configured key (Hive passes a local placeholder when none is
+#: needed), so tier routes authenticate without a second Hive-only variable.
+PI_AI_API_KEY_ENV = "DEEPSEEK_API_KEY"
 
 #: Subagent provider the generated tool rows delegate through.  The SDK
 #: runtime's base composition mounts ``dsh-tool-subagent`` but **no provider**
@@ -184,10 +163,23 @@ def tier_routes(status: Optional[Mapping[str, Any]]) -> list[TierRoute]:
     return routes
 
 
-def routing_entries(routes: list[TierRoute]) -> list[dict[str, Any]]:
-    """The dsh plugin rows for ``routes`` (empty when there are none)."""
+def routing_entries(routes: list[TierRoute], *,
+                    session_root: Optional[str | Path] = None
+                    ) -> list[dict[str, Any]]:
+    """The dsh patch rows for ``routes`` and Hive's session root.
+
+    An overlay with no routes and no session-root override is empty: the
+    caller then launches the stock profile untouched.
+    """
+    entries: list[dict[str, Any]] = []
+    if session_root:
+        entries.append({
+            "id": SESSION_PERSISTENCE_ROW_ID,
+            "name": SESSION_PERSISTENCE_PLUGIN,
+            "config": {"root": str(session_root)},
+        })
     if not routes:
-        return []
+        return entries
     providers: dict[str, Any] = {}
     tools: list[dict[str, Any]] = []
     for route in routes:
@@ -201,6 +193,7 @@ def routing_entries(routes: list[TierRoute]) -> list[dict[str, Any]]:
         providers[route.route] = {
             "api": OPENAI_COMPLETIONS_API,
             "baseURL": route.base_url,
+            "apiKeyEnv": PI_AI_API_KEY_ENV,
             "models": [model],
         }
         tools.append({
@@ -219,7 +212,7 @@ def routing_entries(routes: list[TierRoute]) -> list[dict[str, Any]]:
                 "enableRunInBackground": False,
             },
         })
-    return [
+    entries.extend([
         {"id": "lsc-subagent-service", "name": SUBAGENT_SERVICE_PLUGIN},
         {
             "id": "lsc-subagent-spawn",
@@ -228,7 +221,8 @@ def routing_entries(routes: list[TierRoute]) -> list[dict[str, Any]]:
         },
         {"id": PI_AI_ROW_ID, "name": PI_AI_PLUGIN, "config": {"providers": providers}},
         *tools,
-    ]
+    ])
+    return entries
 
 
 def render_entries(entries: list[dict[str, Any]]) -> str:
@@ -256,48 +250,32 @@ def config_digest(entries: list[dict[str, Any]]) -> str:
     return hashlib.sha256(blob).hexdigest()[:12]
 
 
-def default_base_config() -> Optional[Path]:
-    """The caller's base profile: ``$DSH_CORDIS_CONFIG`` else the bundled default."""
-    override = os.environ.get("DSH_CORDIS_CONFIG")
-    if override:
-        path = Path(override)
-        return path if path.is_file() else None
-    try:
-        from deepseek_harness_runtime import bundled_default_config_path
-
-        path = bundled_default_config_path()
-    except Exception:  # noqa: BLE001 - runtime package absent in dev/CI checkouts
-        return None
-    return path if path.is_file() else None
-
-
 def generate_runtime_config(
     status: Optional[Mapping[str, Any]],
     *,
-    base_path: Optional[Path] = None,
     out_dir: Optional[Path] = None,
+    session_root: Optional[str | Path] = None,
 ) -> GeneratedRuntime:
-    """Write the profile for ``status`` and return its path + routing facts.
+    """Write the ``--patch`` overlay for ``status`` and return its facts.
 
-    Returns a result with ``path=None`` and no entries when the stack has no
-    resident non-face tier (or no base profile / output directory): the
-    service then launches with the unmodified base config.
+    Returns ``path=None`` when there is nothing to overlay (no resident
+    non-face tier and no session-root override) or no output directory.
     """
     routes = tier_routes(status)
-    entries = routing_entries(routes)
+    entries = [
+        # id-only patch: DSH keeps the mounted row's name and replaces only
+        # its config.  The stock row carries no config.
+        {"id": REASONING_ROW_ID,
+         "config": {"reasoningEffort": REASONING_EFFORT}},
+        *routing_entries(routes, session_root=session_root),
+    ]
     digest = config_digest(entries)
-    if not entries or base_path is None or out_dir is None:
-        return GeneratedRuntime(path=None, digest=digest, routes=routes, entries=entries)
-    base = Path(base_path)
+    if not entries or out_dir is None:
+        return GeneratedRuntime(path=None, digest=digest, routes=routes,
+                                entries=entries)
     out_dir = Path(out_dir)
-    try:
-        base_text = base.read_text(encoding="utf-8")
-    except OSError:
-        return GeneratedRuntime(path=None, digest=digest, routes=routes, entries=entries)
-    if not base_text.endswith("\n"):
-        base_text += "\n"
-    profile = _patch_deepseek_reasoning(base_text) + render_entries(entries)
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"lsc-stack-{digest}.yml"
-    path.write_text(profile, encoding="utf-8")
-    return GeneratedRuntime(path=path, digest=digest, routes=routes, entries=entries)
+    path.write_text(render_entries(entries), encoding="utf-8")
+    return GeneratedRuntime(path=path, digest=digest, routes=routes,
+                            entries=entries)

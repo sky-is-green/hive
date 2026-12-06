@@ -325,19 +325,14 @@ def _windows_bash_path() -> Optional[str]:
     return None
 
 
-def _runtime_env(session_root: str | None = None,
-                 cordis: str | None = None) -> dict:
+def _runtime_env() -> dict:
     """Extra env for the dsh runtime subprocess.
 
-    The SDK used to inject DSH_SESSION_ROOT and DSH_CORDIS_CONFIG from its
-    own config; it no longer does (the profile owns the persistence now), so
-    the caller passes them through the environment.
+    DSH 0.2.x owns composition and persistence through the profile; it no
+    longer reads ``DSH_CORDIS_CONFIG`` or ``DSH_SESSION_ROOT``.  The generated
+    routing/session rows travel as a ``--patch`` overlay instead.
     """
     env: dict[str, str] = {}
-    if session_root:
-        env["DSH_SESSION_ROOT"] = session_root
-    if cordis:
-        env["DSH_CORDIS_CONFIG"] = cordis
     if os.environ.get("HIVE_TOOL_URL"):
         env["HIVE_TOOL_URL"] = os.environ["HIVE_TOOL_URL"]
     # The DSH base composition already defaults to workspace-write; make the
@@ -370,10 +365,10 @@ class DshAgentService:
         #: Optional harness.activity.ActivityHub.  Kept duck-typed so the
         #: agent module does not import the Studio state layer.
         self.activity = activity
-        #: Called before each runtime build; returns the profile config path for
-        #: the currently applied stack (``None`` = the runtime's own default).
+        #: Called before each runtime build; returns the DSH ``--patch`` path
+        #: for the currently applied stack (``None`` = stock profile).
         self._runtime_config = runtime_config
-        self._cordis_path: Optional[str] = None
+        self._patch_path: Optional[str] = None
         self._lock = threading.Lock()
         self._harness = None
         self._target: Optional[tuple] = None
@@ -519,14 +514,14 @@ class DshAgentService:
                 "reason": self._hook_reason, **self._hook_paths}
 
     def _ensure(self, base_url: str, api_key: str, model: str):
-        cordis = self._runtime_cordis()
+        patch = self._runtime_patch()
         # A local OpenAI-compatible server must go through DSH's pi-ai route,
         # not the DeepSeek Messages adapter.  Both names are deployment
         # choices; the defaults preserve the stock DeepSeek runtime.
         provider = (os.environ.get("HIVE_DSH_PROVIDER", "").strip()
                     or "deepseek-official")
         model = (os.environ.get("HIVE_DSH_MODEL", "").strip() or model)
-        key = (base_url, api_key, model, provider, cordis)
+        key = (base_url, api_key, model, provider, patch)
         with self._lock:
             if self._harness is not None and self._target == key:
                 return self._harness
@@ -608,9 +603,11 @@ class DshAgentService:
                 # ~/.dsh) and the cold profile handshake gets its own budget
                 dsh_home=str(dsh_home),
                 profile="sdk",
+                # The generated rows are a patch overlay; DSH applies them
+                # after the profile's own bundles and patches.
+                patches=(patch,) if patch else (),
                 initialize_timeout_seconds=120.0,
-                env=_runtime_env(session_root=str(self.session_root),
-                                 cordis=cordis),
+                env=_runtime_env(),
             )
             if not dsh_bin and not self._hook_disabled:
                 self._verify_packaged_runtime()
@@ -654,8 +651,8 @@ class DshAgentService:
             f"refusing the DSH agent: the bundled runtime did not load the "
             f"approval hook ({error})")
 
-    def _runtime_cordis(self) -> Optional[str]:
-        """The applied-stack profile path, refreshed before each runtime build.
+    def _runtime_patch(self) -> Optional[str]:
+        """The applied-stack patch overlay, refreshed before each build.
 
         A broken generator must never block chat: on error the previously
         resolved path (or ``None``) is reused.
@@ -665,9 +662,9 @@ class DshAgentService:
         try:
             path = self._runtime_config()
         except Exception:  # noqa: BLE001
-            return self._cordis_path
-        self._cordis_path = str(path) if path else None
-        return self._cordis_path
+            return self._patch_path
+        self._patch_path = str(path) if path else None
+        return self._patch_path
 
     def cancel(self, *, force: bool = False) -> dict:
         """Request cancellation of the in-flight run.

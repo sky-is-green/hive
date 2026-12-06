@@ -23,8 +23,8 @@ unguarded development run. When an external runtime is selected with
 `HIVE_DSH_BIN`, Hive boots it once before the first turn and refuses the agent
 if DSH reports that the hook failed to import or activate. The hook path has
 been exercised end-to-end against both source-built DSH 0.1.2-alpha.1 and
-published DSH 0.2.1-rc.2: approve ran the tool and deny blocked it with the
-hook's exit-2 reason.
+published DSH 0.2.1-rc.2 and 0.2.2-rc.5: approve ran the tool and deny
+blocked it with the hook's exit-2 reason.
 
 ## Layers
 
@@ -324,7 +324,7 @@ Implemented:
 - the DSH `PreToolUse` hook bridge, the Studio pending cards, the TUI `a`
   overlay, and the CLI `pending` / `decide` commands;
 - live hook tests against source-built DSH 0.1.2-alpha.1 and published DSH
-  0.2.1-rc.2: approve ran the tool, deny blocked it;
+  0.2.1-rc.2 / 0.2.2-rc.5: approve ran the tool, deny blocked it;
 - a pinned-image Docker sandbox policy with explicit local-fallback approval
   (`hive sandbox status|policy|pin`);
 - private-origin classification and exact-origin grants for DSH web tools:

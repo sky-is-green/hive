@@ -167,8 +167,8 @@ them as the AI user, not as root:
 HIVE_UID="$(id -u hive-ai)"
 sudo -u hive-ai -H env HOME=/srv/hive-ai/home \
   npm install --prefix /srv/hive-ai/tools/dsh \
-  @deepseek-ai/dsh@0.2.1-rc.2 \
-  @deepseek-ai/dsh-hooks-claude-code@0.2.1-rc.2
+  @deepseek-ai/dsh@0.2.2-rc.5 \
+  @deepseek-ai/dsh-hooks-claude-code@0.2.2-rc.5
 ```
 
 If npm 12 reports blocked install scripts, approve the five DSH helpers

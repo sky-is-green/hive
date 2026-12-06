@@ -1,7 +1,7 @@
 # DSH upstream review
 
-Date: 2026-12-06. Hive is pinned to **DSH 0.2.1-rc.2** in the install docs and
-release-gate evidence. Upstream now has:
+Date: 2026-12-06. Hive is pinned to **DSH 0.2.2-rc.5** in the install docs and
+release-gate evidence (raised from 0.2.1-rc.2 on 2026-12-06). Upstream now has:
 
 | Channel | Version | Published |
 |---|---|---|
@@ -15,21 +15,22 @@ Repo: `deepseek-ai/deepseek-harness` (`@deepseek-ai/dsh`).
 A throwaway install under `/tmp` (not committed) was used to test the two
 Hive integration seams:
 
-| Check | 0.2.2-rc.5 | 0.2.3-alpha.4 |
-|---|---|---|
-| `dsh --version` | pass | pass |
-| Hive `PreToolUse` hook import/activation (`preflight_runtime`) | **pass** | **pass** |
-| Hive SDK `initialize` over stdio JSON-RPC | **pass** | **pass** |
-| Hive generated tier-routing patch applied with `--patch` | **pass** | **pass** |
+| Check | 0.2.1-rc.2 | 0.2.2-rc.5 | 0.2.3-alpha.4 |
+|---|---|---|---|
+| `dsh --version` | pass | pass | pass |
+| Hive `PreToolUse` hook import/activation (`preflight_runtime`) | **pass** | **pass** | **pass** |
+| Hive SDK `initialize` over stdio JSON-RPC with generated patch | **pass** | **pass** | **pass** |
+| Generated patch sets tier route + session root + reasoning row | **pass** | **pass** | **pass** |
+| Live approve/deny tool round-trip | — | **pass** | not run |
 
 Local Node is 26.14.0, which satisfies 0.2.3's Node 24.22.3+/26.13.1+
 requirement. npm 12 blocked four install scripts (`dsh-subprocess-local`,
 `koffi`, `node-pty`, `protobufjs`); the CLI, hook, and SDK seams above worked
 without them, but terminal/subprocess tools need those scripts approved.
 
-### Integration issue found
+### Integration issue fixed
 
-Hive passes the generated stack profile to DSH through
+Hive used to pass the generated stack profile to DSH through
 `DSH_CORDIS_CONFIG` (`harness/agent.py`). **DSH 0.2.1-rc.2, 0.2.2-rc.5, and
 0.2.3-alpha.4 all ignore it**; it is not present in any installed package.
 The DSH docs call this the removed “private direct-config carrier” and say it
@@ -46,22 +47,37 @@ overlays. Hive’s generated routing rows must be passed as a real `--patch`
 session-root env and its `harness_state/dsh_sessions` scans can diverge from
 where DSH actually writes.
 
-This seam has likely been inactive since the SDK re-base in `97faa37`
+This seam had likely been inactive since the SDK re-base in `97faa37`
 (2026-10-20), which added the environment passthrough but did not move the
 generated config to `patches`. Evidence:
 
 - `dsh --dump-config` with `DSH_CORDIS_CONFIG` set: **0** occurrences of the
   generated `tier-worker` route.
-- The same file passed as `--patch`: **1** occurrence, and SDK
+- The same rows passed as `--patch`: **1** occurrence, and SDK
   `initialize(provider="tier-worker")` succeeds.
 
 Face chat still works because the base SDK profile mounts its own model
 adapter. Stack tier routing, `delegate_*` tools, and the `lsc-spawn` provider
 are the parts that silently do not mount.
 
+The fix is implemented:
+
+- `generate_runtime_config` writes an **overlay-only** patch (tier routes,
+  delegate tools, session root, face reasoning row);
+- `DshAgentService` passes it through `DeepSeekHarness(patches=...)`;
+- `DSH_CORDIS_CONFIG` and `DSH_SESSION_ROOT` are gone from the runtime env;
+- `session-persistence-jsonl.root` points at Hive’s session root;
+- generated pi-ai routes resolve `DEEPSEEK_API_KEY`, so a custom tier route
+  actually authenticates.
+
+Live evidence on 0.2.2-rc.5: the fake model requested `bash`, DSH invoked
+`PreToolUse`, the gateway approved, and `echo HIVE-LIVE-OK` returned
+`HIVE-LIVE-OK`. A second run denied the call: `hook/result: block` (exit 2)
+and the marker file was never created.
+
 ## What is new
 
-### 0.2.2-rc.5 (upgrade candidate)
+### 0.2.2-rc.5 (adopted)
 
 - **Worktrees and change requests** — run a session in an isolated Git
   worktree, review local/PR diffs, quote selected code back to the agent.
@@ -95,23 +111,16 @@ are the parts that silently do not mount.
   (`Native`/`PTC`), worktree/cwd APIs (`enter_worktree`/`exit_worktree`,
   removal of `working_directory`), Cordis 4.2, React 19 for the web client.
 
-## Recommendation
+## Next steps
 
-1. **Fix the profile seam first, against the current 0.2.1 pin.** Pass the
-   generated routing rows as `--patch`, drop `DSH_CORDIS_CONFIG`, and decide
-   whether Hive’s session root becomes a `session-persistence-jsonl` patch row
-   or moves to `$DSH_HOME/sessions`. This proves the seam without mixing in a
-   version bump.
-2. **Then upgrade to 0.2.2-rc.5**, on a branch, before any Lemonade work that
-   depends on delegation. It is the current stable channel, the hook and SDK
-   seams already pass, and it is a much smaller migration than 0.2.3.
-3. Re-run the live approval test (approve/deny a side-effect tool) against
-   0.2.2, not just the import preflight, and verify one real tier delegation
-   plus session resume across a runtime restart.
-4. **Do not jump to 0.2.3 yet.** Its Environment/SSH and MCP-on-demand features
+1. Deploy the 0.2.2-rc.5 pin through the install docs and re-run one real tier
+   delegation against a live llama-server.
+2. Verify session resume across a runtime restart now that DSH writes under
+   Hive’s session root.
+3. **Do not jump to 0.2.3 yet.** Its Environment/SSH and MCP-on-demand features
    are attractive, but the tool/session API migration is large and the release
    is still alpha. Revisit when 0.2.3 reaches rc/stable.
-5. Pick from 0.2.2 deliberately:
+4. Pick from 0.2.2 deliberately:
    - take worktrees, named subagents, background jobs/schedules, and stats;
    - evaluate `subagent_oar` for the Delegate act;
    - skip desktop/mobile/IM/Computer Use until the Linux runtime is stable.

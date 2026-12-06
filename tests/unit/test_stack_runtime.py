@@ -1,10 +1,9 @@
-"""Unit tests for the LSC runtime-config generator (``harness/stack_runtime.py``).
+"""Unit tests for the LSC runtime patch generator (``harness/stack_runtime.py``).
 
 Fully offline: the stack status payload is a plain dict (the
-``StackManager.status()`` shape), the base profile is a small text fixture
-with the ``!!js`` tags the bundled default carries, and the generated rows
-are checked by parsing each as JSON (they are rendered as JSON flow
-mappings, which the dsh YAML loader reads as ordinary mappings).
+``StackManager.status()`` shape).  The generated rows are a DSH ``--patch``
+overlay, so the tests check that no profile base is copied and that each row
+parses as JSON (JSON flow mappings are valid YAML to the dsh loader).
 """
 
 from __future__ import annotations
@@ -15,29 +14,18 @@ from harness.stack_runtime import (
     OPENAI_COMPLETIONS_API,
     PI_AI_PLUGIN,
     PI_AI_ROW_ID,
+    SESSION_PERSISTENCE_PLUGIN,
+    SESSION_PERSISTENCE_ROW_ID,
     SPAWN_PROVIDER,
     SUBAGENT_SERVICE_PLUGIN,
     SUBAGENT_SPAWN_PLUGIN,
     SUBAGENT_TOOL_PLUGIN,
-    _patch_deepseek_reasoning,
     config_digest,
     generate_runtime_config,
     render_entries,
     routing_entries,
     tier_routes,
 )
-
-BASE_TEXT = """\
-# fixture base profile with loader tags a round-trip would lose
-- id: sdk-jsonrpc-server
-  name: '@deepseek-ai/dsh-sdk-jsonrpc-server'
-- id: llm-deepseek
-  name: '@deepseek-ai/dsh-llm-deepseek'
-- id: sessions
-  name: '@deepseek-ai/dsh-session-persistence-jsonl'
-  config:
-    root: !!js process.env.DSH_SESSION_ROOT ?? './.sessions'
-"""
 
 
 def _status(*, with_worker: bool = True, with_agency: bool = True) -> dict:
@@ -121,6 +109,7 @@ def test_entries_mount_service_provider_routes_and_one_tool_per_tier():
     worker = providers["tier-worker"]
     assert worker["api"] == OPENAI_COMPLETIONS_API
     assert worker["baseURL"] == "http://127.0.0.1:1235/v1"
+    assert worker["apiKeyEnv"] == "DEEPSEEK_API_KEY"
     assert worker["models"] == [
         {"id": "Qwen3.5-4B-UD-Q4_K_XL", "contextWindow": 131072}
     ]
@@ -157,66 +146,64 @@ def test_rendered_rows_are_json_flow_mappings():
         json.loads(line[2:])  # JSON is valid YAML; the loader reads it as a mapping
 
 
-def test_generate_appends_to_the_base_and_is_deterministic(tmp_path):
-    base = tmp_path / "base.yml"
-    base.write_text(BASE_TEXT, encoding="utf-8")
+def test_generate_writes_only_the_patch_overlay(tmp_path):
     out = tmp_path / "out"
+    sessions = tmp_path / "dsh_sessions"
 
-    first = generate_runtime_config(_status(), base_path=base, out_dir=out)
-    second = generate_runtime_config(_status(), base_path=base, out_dir=out)
+    first = generate_runtime_config(
+        _status(), out_dir=out, session_root=sessions)
+    second = generate_runtime_config(
+        _status(), out_dir=out, session_root=sessions)
 
     assert first.path is not None and first.path.is_file()
     assert first.path == second.path  # same stack -> same digest -> same file
     assert first.digest == second.digest
 
     text = first.path.read_text(encoding="utf-8")
-    assert "# fixture base profile" in text         # base preserved verbatim
-    assert "!!js" in text                            # loader tags untouched
-    assert "  config:\n    reasoningEffort: low" in text  # face adapter patched
-    assert text.count("- id: llm-deepseek") == 1     # no duplicate row
-    assert "- " + json.dumps(
-        routing_entries(tier_routes(_status()))[0], sort_keys=True,
-        separators=(", ", ": ")) in text
+    assert not text.startswith("#")                  # no base profile copied
+    assert "!!js" not in text                        # nothing to round-trip
+    assert "reasoningEffort" in text                 # face-only patch row
+    for entry in first.entries:
+        assert "- " + json.dumps(
+            entry, sort_keys=True, separators=(", ", ": ")) in text
 
+    session_entry = next(e for e in first.entries
+                         if e["id"] == SESSION_PERSISTENCE_ROW_ID)
+    assert session_entry["name"] == SESSION_PERSISTENCE_PLUGIN
+    assert session_entry["config"]["root"] == str(sessions)
     assert first.route_for("worker").tool == "delegate_worker"
     assert first.route_for("face") is None
 
 
-def test_deepseek_row_gets_a_reasoning_effort_patch():
-    patched = _patch_deepseek_reasoning(BASE_TEXT)
+def test_session_root_is_added_even_without_tiers(tmp_path):
+    only_face = _status(with_worker=False, with_agency=False)
+    empty = generate_runtime_config(only_face, out_dir=tmp_path)
+    sessions = generate_runtime_config(
+        only_face, out_dir=tmp_path, session_root=tmp_path / "sessions")
 
-    assert "- id: llm-deepseek" in patched
-    assert "  config:\n    reasoningEffort: low" in patched
-    assert patched.count("- id: llm-deepseek") == 1
-
-
-def test_deepseek_patch_leaves_configured_and_absent_rows_alone():
-    configured = BASE_TEXT.replace(
-        "  name: '@deepseek-ai/dsh-llm-deepseek'",
-        "  name: '@deepseek-ai/dsh-llm-deepseek'\n  config:\n    reasoningEffort: high",
-    )
-    assert _patch_deepseek_reasoning(configured) == configured
-    assert _patch_deepseek_reasoning("- id: other\n") == "- id: other\n"
+    assert empty.path is not None        # the reasoning patch alone
+    assert [entry["id"] for entry in empty.entries] == ["llm-deepseek"]
+    assert sessions.path is not None
+    assert [entry["id"] for entry in sessions.entries] == [
+        "llm-deepseek", SESSION_PERSISTENCE_ROW_ID]
 
 
 def test_different_endpoints_get_different_configs(tmp_path):
-    base = tmp_path / "base.yml"
-    base.write_text(BASE_TEXT, encoding="utf-8")
     out = tmp_path / "out"
 
     one = _status()
     two = _status()
     two["tiers"][1]["port"] = 4321
 
-    first = generate_runtime_config(one, base_path=base, out_dir=out)
-    second = generate_runtime_config(two, base_path=base, out_dir=out)
+    first = generate_runtime_config(one, out_dir=out)
+    second = generate_runtime_config(two, out_dir=out)
 
     assert first.digest != second.digest
     assert first.path != second.path
 
 
-def test_generate_without_base_or_out_returns_no_path(tmp_path):
-    result = generate_runtime_config(_status(), base_path=None, out_dir=tmp_path)
+def test_generate_without_out_returns_no_path(tmp_path):
+    result = generate_runtime_config(_status(), out_dir=None)
 
     assert result.path is None
     assert result.entries  # routing facts still available to the caller
