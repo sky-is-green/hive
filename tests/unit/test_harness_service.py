@@ -581,7 +581,10 @@ def test_curate_then_observe_feeds_store_without_generation(client):
         "conversation_id": "agent-1",
     }).json()
     assert first["mode"] == "no_backend"  # caller generates, not the sidecar
-    assert first["reply" if "reply" in first else "assembled_content"] is not None
+    assert first["turn"] == 1
+    assert first["error"] is None
+    assert first["assembled_content"] == ""  # first turn has no prior context
+    assert first["token_count"] == 0
     assert first["budget"] > 0
 
     r = c.post("/v1/splinter/observe", json={
