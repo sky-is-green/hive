@@ -1243,6 +1243,10 @@ class ServerInstance:
     backend: Optional[str] = None
     binary: str = ""
     embedding: bool = False
+    pinned: bool = False
+    last_used: float = field(default_factory=time.time)
+    active_requests: int = 0
+    size_gb: float = 0.0
     proc: object = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict:
@@ -1259,6 +1263,11 @@ class ServerInstance:
             "backend": self.backend,
             "binary": self.binary,
             "embedding": self.embedding,
+            "pinned": self.pinned,
+            "last_used": self.last_used,
+            "idle_s": round(max(0.0, time.time() - self.last_used), 1),
+            "active_requests": self.active_requests,
+            "size_gb": self.size_gb,
         }
 
 
@@ -1581,6 +1590,94 @@ class LlamaServerManager:
             "downloads": self.downloads_status(),
         }
 
+    # ------------------------------------------------------------------
+    # residency: pin / touch / evict
+    # ------------------------------------------------------------------
+    def _instance(self, key: str) -> ServerInstance:
+        with self._lock:
+            self._prune_dead()
+            inst = self._instances.get(str(key))
+        if inst is None:
+            raise RuntimeError(f"no such loaded instance: {key}")
+        return inst
+
+    def pin(self, key: str, pinned: bool = True) -> dict:
+        """Pin (or unpin) one loaded instance; pinned models are never evicted."""
+        inst = self._instance(key)
+        with self._lock:
+            inst.pinned = bool(pinned)
+        return inst.to_dict()
+
+    def unpin(self, key: str) -> dict:
+        return self.pin(key, False)
+
+    def touch(self, key: str) -> bool:
+        """Mark one instance as recently used (returns False when unknown)."""
+        with self._lock:
+            inst = self._instances.get(str(key))
+            if inst is None:
+                return False
+            inst.last_used = time.time()
+            return True
+
+    def residency(self) -> list[dict]:
+        """Live instances with pin/idle/size facts, least-recent first."""
+        with self._lock:
+            self._prune_dead()
+            rows = [inst.to_dict() for inst in self._instances.values()]
+        return sorted(rows, key=lambda row: (row["pinned"],
+                                             row["last_used"]))
+
+    def evict(self, target_gb: float = 0.0, *,
+              exclude: Optional[list[str]] = None,
+              dry_run: bool = False) -> dict:
+        """Evict idle, unpinned instances until ``target_gb`` is reclaimed.
+
+        A pinned or active instance is never selected.  ``target_gb <= 0``
+        evicts nothing; callers must state the pressure they are relieving.
+        """
+        want = max(0.0, float(target_gb or 0.0))
+        excluded = {str(key) for key in (exclude or [])}
+        with self._lock:
+            self._prune_dead()
+            candidates = [
+                inst for key, inst in self._instances.items()
+                if key not in excluded and not inst.pinned
+                and inst.active_requests <= 0
+            ]
+        candidates.sort(key=lambda inst: inst.last_used)
+        chosen: list[ServerInstance] = []
+        reclaimed = 0.0
+        if want > 0:
+            for inst in candidates:
+                chosen.append(inst)
+                reclaimed += float(inst.size_gb or 0.0)
+                if reclaimed >= want:
+                    break
+        evicted: list[dict] = []
+        if not dry_run:
+            for inst in chosen:
+                try:
+                    # Eviction is already a pressure action: do not wait for a
+                    # 120 s drain while a new model needs the VRAM.
+                    result = self.unload(inst.key, drain=False)
+                except RuntimeError:
+                    continue
+                evicted.append({"key": inst.key, "size_gb": inst.size_gb,
+                                **result})
+        with self._lock:
+            skipped_pinned = [inst.key for inst in self._instances.values()
+                              if inst.pinned]
+        return {
+            "ok": True,
+            "target_gb": want,
+            "reclaimed_gb": round(reclaimed, 3),
+            "dry_run": bool(dry_run),
+            "evicted": evicted if not dry_run else [
+                {"key": inst.key, "size_gb": inst.size_gb} for inst in chosen],
+            "skipped_pinned": skipped_pinned,
+        }
+
     def load(
         self,
         model: Optional[str] = None,
@@ -1677,6 +1774,8 @@ class LlamaServerManager:
                     backend=backend_name,
                     binary=str(binary),
                     embedding=embedding,
+                    size_gb=(resolved.stat().st_size / (1024 ** 3)
+                             if resolved is not None and resolved.is_file() else 0.0),
                 )
                 with self._lock:
                     self._instances[inst.key] = inst
@@ -1798,6 +1897,8 @@ class LlamaServerManager:
             backend=backend_name,
             binary=str(binary),
             embedding=embedding,
+            size_gb=(resolved.stat().st_size / (1024 ** 3)
+                     if resolved is not None and resolved.is_file() else 0.0),
             proc=proc,
         )
         with self._lock:

@@ -634,6 +634,117 @@ def cmd_models_import(args: argparse.Namespace) -> int:
     return 0
 
 
+def _models_api(args: argparse.Namespace, path: str, *,
+                 method: str = "GET", body: dict | None = None) -> dict:
+    from harness import studio_api
+
+    try:
+        return studio_api.call(path, method=method, body=body,
+                               url=getattr(args, "url", None))
+    except studio_api.StudioAPIError as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
+def cmd_models_pin(args: argparse.Namespace) -> int:
+    try:
+        payload = _models_api(args, f"/v1/models/{args.key}/pin",
+                              method="POST")
+    except RuntimeError as exc:
+        print(f"hive models pin: {exc}", file=sys.stderr)
+        return 1
+    _json(payload) if args.as_json else print(
+        termui.ok(f"pinned {payload.get('key', args.key)}"))
+    return 0
+
+
+def cmd_models_unpin(args: argparse.Namespace) -> int:
+    try:
+        payload = _models_api(args, f"/v1/models/{args.key}/unpin",
+                              method="POST")
+    except RuntimeError as exc:
+        print(f"hive models unpin: {exc}", file=sys.stderr)
+        return 1
+    _json(payload) if args.as_json else print(
+        termui.ok(f"unpinned {payload.get('key', args.key)}"))
+    return 0
+
+
+def cmd_models_residency(args: argparse.Namespace) -> int:
+    try:
+        payload = _models_api(args, "/v1/residency")
+    except RuntimeError as exc:
+        print(f"hive models residency: {exc}", file=sys.stderr)
+        return 1
+    if args.as_json:
+        _json(payload)
+        return 0
+    rows = payload.get("instances") or []
+    termui.header("residency")
+    _table(["KEY", "MODEL", "PIN", "IDLE", "SIZE", "ACTIVE"],
+           [[row.get("key"), row.get("model"),
+             "yes" if row.get("pinned") else "",
+             f"{row.get('idle_s', 0):.0f}s",
+             f"{row.get('size_gb', 0):.1f}G",
+             row.get("active_requests", 0)] for row in rows])
+    aliases = payload.get("aliases") or []
+    if aliases:
+        print()
+        _table(["ALIAS", "TARGETS", "STRATEGY", "PIN"],
+               [[a.get("name"), ",".join(a.get("targets") or []),
+                 a.get("strategy"), "yes" if a.get("pin") else ""]
+                for a in aliases])
+    return 0
+
+
+def cmd_models_aliases(args: argparse.Namespace) -> int:
+    try:
+        payload = _models_api(args, "/v1/aliases")
+    except RuntimeError as exc:
+        print(f"hive models aliases: {exc}", file=sys.stderr)
+        return 1
+    if args.as_json:
+        _json(payload)
+        return 0
+    rows = payload.get("aliases") or []
+    termui.header("aliases")
+    if not rows:
+        print(f"  {termui.dim('no aliases yet')}")
+        return 0
+    _table(["ALIAS", "TARGETS", "STRATEGY", "PIN"],
+           [[a.get("name"), ",".join(a.get("targets") or []),
+             a.get("strategy"), "yes" if a.get("pin") else ""]
+            for a in rows])
+    return 0
+
+
+def cmd_models_alias(args: argparse.Namespace) -> int:
+    targets = [item.strip() for item in args.targets.split(",") if item.strip()]
+    if not targets:
+        print("hive models alias: give at least one target", file=sys.stderr)
+        return 2
+    try:
+        payload = _models_api(args, "/v1/aliases", method="POST", body={
+            "name": args.name, "targets": targets,
+            "strategy": args.strategy, "pin": bool(args.pin)})
+    except RuntimeError as exc:
+        print(f"hive models alias: {exc}", file=sys.stderr)
+        return 1
+    _json(payload) if args.as_json else print(
+        termui.ok(f"alias {args.name} -> {', '.join(targets)}"))
+    return 0
+
+
+def cmd_models_unalias(args: argparse.Namespace) -> int:
+    try:
+        payload = _models_api(args, f"/v1/aliases/{args.name}", method="DELETE")
+    except RuntimeError as exc:
+        print(f"hive models unalias: {exc}", file=sys.stderr)
+        return 1
+    _json(payload) if args.as_json else print(
+        termui.ok(f"removed alias {args.name}"))
+    return 0
+
+
 def cmd_models_remove(args: argparse.Namespace) -> int:
     if not args.yes:
         print("hive models remove: refusing to delete without --yes", file=sys.stderr)
@@ -2531,6 +2642,52 @@ def build_parser() -> argparse.ArgumentParser:
     _add_models_dir(mr)
     mr.add_argument("--json", action="store_true", dest="as_json")
     mr.set_defaults(func=cmd_models_remove)
+
+    for name, func, helptext in (
+            ("pin", cmd_models_pin, "pin a loaded model against eviction"),
+            ("unpin", cmd_models_unpin, "allow a loaded model to be evicted"),
+    ):
+        sp = models_sub.add_parser(name, help=helptext, description=helptext + ".")
+        sp.add_argument("key", help="loaded instance key (see `hive models residency`)")
+        sp.add_argument("--url", default=None, help="Studio API URL")
+        sp.add_argument("--json", action="store_true", dest="as_json")
+        sp.set_defaults(func=func)
+
+    mres = models_sub.add_parser(
+        "residency", help="show loaded models, pins, and idle time",
+        description="Show the live residency view, including aliases.")
+    mres.add_argument("--url", default=None, help="Studio API URL")
+    mres.add_argument("--json", action="store_true", dest="as_json")
+    mres.set_defaults(func=cmd_models_residency)
+
+    ma = models_sub.add_parser(
+        "aliases", help="list model aliases",
+        description="List application-facing model aliases.")
+    ma.add_argument("--url", default=None, help="Studio API URL")
+    ma.add_argument("--json", action="store_true", dest="as_json")
+    ma.set_defaults(func=cmd_models_aliases)
+
+    mas = models_sub.add_parser(
+        "alias", help="create or replace a model alias",
+        description="Map a stable name to one or more concrete model keys.")
+    mas.add_argument("name", help="alias name")
+    mas.add_argument("targets", help="comma-separated model keys, first wins")
+    mas.add_argument("--strategy", choices=("single", "failover"),
+                     default="failover",
+                     help="single target, or fail over through the list")
+    mas.add_argument("--pin", action="store_true",
+                     help="pin the alias in the residency view")
+    mas.add_argument("--url", default=None, help="Studio API URL")
+    mas.add_argument("--json", action="store_true", dest="as_json")
+    mas.set_defaults(func=cmd_models_alias)
+
+    mua = models_sub.add_parser(
+        "unalias", help="delete a model alias",
+        description="Delete one alias.")
+    mua.add_argument("name", help="alias name")
+    mua.add_argument("--url", default=None, help="Studio API URL")
+    mua.add_argument("--json", action="store_true", dest="as_json")
+    mua.set_defaults(func=cmd_models_unalias)
 
     stacks = sub.add_parser(
         "stacks",

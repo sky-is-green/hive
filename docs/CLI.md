@@ -273,11 +273,23 @@ hive models import /models/file.gguf --copy  # copy one file
 hive models remove file.gguf --yes
 hive models dir
 hive models dir /data/models                 # persist the new library
+
+# residency (v0.3)
+hive models residency                       # loaded keys, pins, idle, size
+hive models pin conductor-1.7b
+hive models unpin conductor-1.7b
+hive models aliases
+hive models alias qwen4 conductor-1.7b,reader-1.7b
+hive models unalias qwen4
 ```
 
 `download` uses `HF_TOKEN` for gated or private repos.  `import` hardlinks when
 possible, then symlinks, then copies; `--copy` forces a copy.  `remove` refuses
 to delete without `--yes` and cannot escape the models directory.
+
+`pin`/`unpin`, `residency`, and the alias commands talk to the running Studio
+API (`HIVE_STUDIO_URL`, default `http://127.0.0.1:8765`).  Pinned models are
+never selected by idle or pressure eviction.
 
 ## `hive stacks`
 

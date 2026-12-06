@@ -67,6 +67,19 @@ curl http://127.0.0.1:8765/health
 | `POST` | `/v1/models/move-to-linux` | Move a System GGUF to /mnt/dsh_storage/models via WSL. |
 | `POST` | `/v1/models/move-to-windows` | Move a Linux GGUF back to System library (host models_dir). |
 
+### Residency and aliases (v0.3)
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/v1/residency` | Live instances with pin/idle/size facts and the alias map. |
+| `POST` | `/v1/models/{key}/pin` | Pin one loaded model so idle/LRU eviction never selects it. |
+| `POST` | `/v1/models/{key}/unpin` | Make one loaded model eligible for idle/LRU eviction again. |
+| `POST` | `/v1/residency/evict` | Unload idle, unpinned instances until the requested GiB is free. — body: `#/components/schemas/EvictRequest` |
+| `GET` | `/v1/aliases` | List application-facing model aliases. |
+| `POST` | `/v1/aliases` | Create or replace a model alias. — body: `#/components/schemas/AliasRequest` |
+| `DELETE` | `/v1/aliases/{name}` | Delete one model alias. |
+| `GET` | `/v1/aliases/{name}/resolve` | Resolve an alias to its ordered concrete targets. |
+
 ### Servers — launch, stop, health
 
 | Method | Path | Purpose |

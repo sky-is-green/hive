@@ -71,6 +71,23 @@ and reports every live daemon, including non-default ports.
 `hive ui web --detach` uses `~/.hive/logs/daemon.log` and
 `~/.hive/logs/daemon.pid` when running outside systemd.
 
+## Residency and aliases (v0.3)
+
+```
+GET  /v1/residency                     live instances, pins, idle, size, aliases
+POST /v1/models/{key}/pin              protect a loaded model from eviction
+POST /v1/models/{key}/unpin
+POST /v1/residency/evict               {target_gb, exclude, dry_run}
+GET  /v1/aliases
+POST /v1/aliases                       {name, targets, strategy, pin}
+DELETE /v1/aliases/{name}
+GET  /v1/aliases/{name}/resolve
+```
+
+Eviction selects least-recently-used, unpinned instances with no active
+requests.  `/v1/aliases` is the registry today; live chat alias routing is the
+next slice.
+
 ## OpenAI clients
 
 Point an OpenAI client at `http://127.0.0.1:8765/v1`; the model list and

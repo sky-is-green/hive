@@ -106,6 +106,7 @@ from harness.stack import (
     create_router as create_stack_router,
     list_stacks,
 )
+from harness.residency import AliasError, AliasStore
 from harness.stack_runtime import generate_runtime_config
 from harness.training import (
     ENGINE_HIVE_TERNARY,
@@ -1282,6 +1283,23 @@ class WebPolicyRequest(BaseModel):
     allow_public: Optional[bool] = None
     allow_downloads: Optional[bool] = None
     allow_uploads: Optional[bool] = None
+
+
+class AliasRequest(BaseModel):
+    """One application-facing alias over concrete model keys."""
+
+    name: str = Field(..., min_length=1, max_length=64)
+    targets: list[str] = Field(..., min_length=1)
+    strategy: str = Field("failover", pattern="^(single|failover)$")
+    pin: bool = False
+
+
+class EvictRequest(BaseModel):
+    """Free VRAM by unloading idle, unpinned instances."""
+
+    target_gb: float = Field(0.0, ge=0.0)
+    exclude: list[str] = []
+    dry_run: bool = False
 
 
 class ServerStartRequest(BaseModel):
@@ -2533,6 +2551,9 @@ def create_app(
         models_manager = LlamaServerManager(log_dir=Path(log_dir),
                                             port=llama_port)
     app.state.models = models_manager
+    alias_store = AliasStore(
+        Path(st.state_dir or "harness_state") / "serve" / "aliases.json")
+    app.state.aliases = alias_store
 
     # Local Stack Control (LSC): the §B3 router is a factory (T38) and this is
     # the single integration mount (T44).  The manager shares the app's
@@ -4040,6 +4061,71 @@ def create_app(
 
     # AFK mode removed (shelved). The idea: QUEEN autonomy toggle for
     # unattended operation. Revisit when we revisit the shelf.
+
+    @app.get("/v1/residency")
+    def residency():
+        """Live instances with pin/idle/size facts, plus the alias map."""
+        try:
+            return {"instances": models_manager.residency(),
+                    "aliases": alias_store.list()}
+        except AliasError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/v1/models/{key}/pin")
+    def pin_model(key: str):
+        """Pin one loaded model so idle/LRU eviction never selects it."""
+        try:
+            return models_manager.pin(key)
+        except RuntimeError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/v1/models/{key}/unpin")
+    def unpin_model(key: str):
+        """Make one loaded model eligible for idle/LRU eviction again."""
+        try:
+            return models_manager.unpin(key)
+        except RuntimeError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/v1/residency/evict")
+    def evict(req: EvictRequest):
+        """Unload idle, unpinned instances until the requested GiB is free."""
+        return models_manager.evict(req.target_gb, exclude=req.exclude,
+                                    dry_run=req.dry_run)
+
+    @app.get("/v1/aliases")
+    def list_aliases():
+        try:
+            return {"aliases": alias_store.list()}
+        except AliasError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/v1/aliases")
+    def set_alias(req: AliasRequest):
+        try:
+            alias = alias_store.set(req.name, req.targets,
+                                    strategy=req.strategy, pin=req.pin)
+        except AliasError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"ok": True, "alias": alias.to_dict()}
+
+    @app.delete("/v1/aliases/{name}")
+    def delete_alias(name: str):
+        try:
+            removed = alias_store.remove(name)
+        except AliasError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if not removed:
+            raise HTTPException(404, f"no such alias: {name}")
+        return {"ok": True, "removed": name}
+
+    @app.get("/v1/aliases/{name}/resolve")
+    def resolve_alias(name: str):
+        try:
+            targets = alias_store.resolve(name)
+        except AliasError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"name": name, "targets": targets}
 
     @app.post("/v1/server/stop")
     def server_stop(key: Optional[str] = Query(default=None)):

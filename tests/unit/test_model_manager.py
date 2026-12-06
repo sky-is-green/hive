@@ -1226,3 +1226,35 @@ def test_load_auto_ngl_uses_fit(tmp_path, monkeypatch):
     cmd = spawned["cmd"]
     assert cmd[cmd.index("-ngl") + 1] == "7"
     assert info["ngl"] == 7
+
+
+def test_residency_pin_alias_and_evict_endpoints(client):
+    c, app = client
+    (app.state.models.models_dir / "a.gguf").write_bytes(b"x")
+    (app.state.models.models_dir / "b.gguf").write_bytes(b"x")
+    a = c.post("/v1/server/start", json={"model": "a.gguf", "key": "a"}).json()
+    b = c.post("/v1/server/start", json={"model": "b.gguf", "key": "b"}).json()
+    assert a["key"] == "a" and b["key"] == "b"
+
+    pinned = c.post("/v1/models/a/pin").json()
+    assert pinned["pinned"] is True
+    rows = c.get("/v1/residency").json()
+    assert {row["key"] for row in rows["instances"]} == {"a", "b"}
+    assert next(row for row in rows["instances"] if row["key"] == "a")["pinned"]
+
+    alias = c.post("/v1/aliases", json={
+        "name": "pair", "targets": ["a", "b"], "strategy": "failover",
+    }).json()
+    assert alias["alias"]["targets"] == ["a", "b"]
+    assert c.get("/v1/aliases/pair/resolve").json()["targets"] == ["a", "b"]
+    assert c.get("/v1/aliases").json()["aliases"][0]["name"] == "pair"
+
+    plan = c.post("/v1/residency/evict", json={
+        "target_gb": 1.0, "dry_run": True}).json()
+    assert "b" in [row["key"] for row in plan["evicted"]]
+    assert "a" in plan["skipped_pinned"]
+
+    c.post("/v1/models/a/unpin")
+    done = c.post("/v1/residency/evict", json={"target_gb": 1.0}).json()
+    assert done["evicted"]
+    assert c.delete("/v1/aliases/pair").json()["removed"] == "pair"

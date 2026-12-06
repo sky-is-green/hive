@@ -17,7 +17,7 @@ on your own hardware — plus the deterministic suite that proves the measuremen
 
 The evaluation suite + the Studio sidecar for the
 [Splinter Memory](../splinter/README.md) system. The
-Studio serves **143 REST operations** across 131 paths (135 operations under `/v1/`).
+Studio serves **151 REST operations** across 138 paths (143 operations under `/v1/`).
 **New here?** Start with [The Hive Book](../docs/book/README.md), especially the
 terminal-versus-web chapter.
 The suite is green (**1715 tests pass, 5 skipped**, verified Nov 4); the live
@@ -394,7 +394,7 @@ a single hive theme (yellow/black) across every page.
 - **Dev server** — run it on a port you and your agent can both open, and
   iterate on the UI together.
 
-### API surface (135 operations across 123 paths under `/v1/`)
+### API surface (143 operations across 130 paths under `/v1/`)
 
 | Area | Endpoints |
 |---|---|
