@@ -1016,7 +1016,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--router-model", default="lostargon/Tiny-Jev-1.7B")
     parser.add_argument(
         "--judge",
-        choices=("none", "tiny-jev", "local", "api", "harness", "deterministic"),
+        choices=("none", "tiny-jev", "local", "api", "harness", "deterministic", "task"),
         default="tiny-jev",
         help="D3 validation: none, local Tiny-Jev (default, in-process), local "
              "Intern-Decision-4B/JEV, the frontier API prompt, the harness "
@@ -1390,6 +1390,25 @@ def main() -> int:
             return results
 
         broker.register_handler("D3", local_verify_handler)
+
+    if args.judge == "task":
+        # Showcase verifier: the task's own checker (number/contains/json/
+        # code_exec).  Not gold-free; the report labels it "task".
+        def task_verify_handler(batch):
+            results = []
+            for j in batch:
+                try:
+                    ok = bool(check(j.payload["task"], j.payload["candidate"]))
+                    results.append(result_for(
+                        j, "accept" if ok else "reject",
+                        1.0 if ok else 0.0, latency_ms=0.0,
+                        payload={"judge": "task"}))
+                except Exception as exc:  # noqa: BLE001
+                    results.append(result_for(
+                        j, "reject", 0.0, payload={"error": str(exc)[:200]}))
+            return results
+
+        broker.register_handler("D3", task_verify_handler)
 
     repair_on = repair_enabled(args)
     if args.judge == "deterministic":
