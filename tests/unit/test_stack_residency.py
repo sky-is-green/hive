@@ -60,9 +60,18 @@ def _write_gguf(path: Path, kv: dict, *, version: int = 3) -> Path:
         elif isinstance(value, str):
             body += struct.pack("<I", 8) + s(value)
         elif isinstance(value, list):
-            body += struct.pack("<I", 9) + struct.pack("<I", 8) + length(len(value))
-            for item in value:
-                body += s(item)
+            if all(isinstance(item, bool) for item in value):
+                body += struct.pack("<I", 9) + struct.pack("<I", 7) + length(len(value))
+                for item in value:
+                    body += struct.pack("<B", int(item))
+            elif all(isinstance(item, int) for item in value):
+                body += struct.pack("<I", 9) + struct.pack("<I", 4) + length(len(value))
+                for item in value:
+                    body += struct.pack("<I", int(item))
+            else:
+                body += struct.pack("<I", 9) + struct.pack("<I", 8) + length(len(value))
+                for item in value:
+                    body += s(item)
         else:
             raise TypeError(type(value))
 
@@ -349,6 +358,47 @@ def test_kv_comes_from_the_t33_estimator_at_the_measured_rate(library):
     expected = estimate.bytes_at(262144, "q8_0") / GIB
     assert plan.per_card[0].kv == pytest.approx(expected, abs=1e-6)
     assert expected == pytest.approx(8.5, abs=0.1)      # §5's 256K Q8_0 column
+
+
+def test_lfm3_per_layer_header_is_charged_not_zeroed(tmp_path):
+    """HIVE-Q4-001: the Conductor header used arrays, so KV was silently 0.
+
+    ``head_count_kv`` is one int per layer (0 = shortconv) and
+    ``sliding_window_pattern`` one bool per layer.  The plan must price the 6
+    full + 5 sliding attention layers and emit no "no readable KV metadata"
+    warning.
+    """
+    name = "hive-conductor-1.7b-v1-Q4_K_M.gguf"
+    kv = [0, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0]
+    pattern = [False] * 24
+    for index in (4, 8, 12, 16, 20):
+        pattern[index] = True
+    meta = {
+        "general.architecture": "lfm3",
+        "lfm3.block_count": 24,
+        "lfm3.embedding_length": 2048,
+        "lfm3.attention.head_count": 16,
+        "lfm3.attention.head_count_kv": kv,
+        "lfm3.attention.key_length": 128,
+        "lfm3.attention.value_length": 128,
+        "lfm3.attention.sliding_window": 256,
+        "lfm3.attention.sliding_window_pattern": pattern,
+    }
+    root = tmp_path / "lfm"
+    path = _sized(_write_gguf(root / name, meta), 1.0)
+    library = FakeLibrary(root, {name: path}, {name: meta})
+    stack = Stack(name="conductor", tiers=[Tier(
+        role="face", repo="local", file=name, ctx=8192, ngl=99,
+        backend="vulkan", pin="HIP_VISIBLE_DEVICES=0")])
+
+    plan = _plan(stack, library, _box())
+
+    assert plan.ok is True, plan.warnings
+    card = plan.per_card[0]
+    # ~0.096 GiB f16 / ~0.051 GiB at the tier's default Q8_0 KV, not 0.
+    assert card.kv > 0.04
+    assert not any("no readable KV metadata" in warning
+                   for warning in plan.warnings)
 
 
 def test_kv_is_charged_at_the_tier_s_own_cache_type(library):

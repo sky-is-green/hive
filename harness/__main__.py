@@ -269,6 +269,16 @@ def main(argv: list[str] | None = None) -> int:
             _wait_and_open(open_url)
         return 0
 
+    if not args.mock:
+        # The Python sidecar has no Rust daemon in front of it: if the native
+        # encoder is installed, start it here so memory works without torch.
+        from harness.native_encoder import ensure_native_encoder
+
+        service = ensure_native_encoder(log_dir=log_dir)
+        if service is not None:
+            print(f"Native encoder: {service.url}"
+                  + (" (reused)" if service.reused else ""), flush=True)
+
     kwargs = {
         "providers_file": providers_path(args.providers_file or None),
         "log_dir": args.log_dir,

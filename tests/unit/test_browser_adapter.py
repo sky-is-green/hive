@@ -150,3 +150,10 @@ def test_api_browser_status_and_browse(page_server, tmp_path):
         "allow_private": True})
     assert allowed.status_code == 200, allowed.text
     assert allowed.json()["title"] == "Browser Test"
+
+
+def test_screenshot_name_without_suffix_gets_png():
+    """Playwright rejects a path with no extension; the CLI names are bare."""
+    assert browser_adapter._safe_screenshot_name("q4-runs") == "q4-runs.png"
+    assert browser_adapter._safe_screenshot_name("q4-runs.png") == "q4-runs.png"
+    assert browser_adapter._safe_screenshot_name("shot.jpeg") == "shot.jpeg"

@@ -58,6 +58,17 @@ def test_cpu_is_its_own_accelerator(tmp_path):
     assert backends.for_accelerator("cpu", root=tmp_path) == "cpu"
 
 
+def test_qwen4_is_a_bring_your_own_amd_build():
+    """HIVE-Q4-006: the compact-PLE lane ships its own patched HIP server."""
+    entry = backends.resolve("qwen4")
+
+    assert entry["label"] == "Qwen4 compact PLE (patched HIP)"
+    assert entry["binary_dir"] == "tools/backends/qwen4"
+    assert entry["accelerators"] == ["amd"]
+    assert "release" not in entry          # no stock download to overwrite
+    assert "Qwen4 compact PLE" in entry["notes"]
+
+
 def test_rows_cover_the_manifest(tmp_path):
     rows = backends.rows(root=tmp_path)
     assert [row["name"] for row in rows] == list(backends.names())

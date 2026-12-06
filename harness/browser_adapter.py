@@ -77,6 +77,10 @@ def _safe_screenshot_name(name: str | None) -> str:
     if raw != Path(raw).name or not _SAFE_NAME.match(raw):
         raise WebFetchError("screenshot_name must be a plain filename",
                             code="bad_screenshot_name")
+    # Playwright infers the image type from the extension; a bare name is a
+    # hard "path: unsupported mime type" error rather than a PNG.
+    if Path(raw).suffix.lower() not in (".png", ".jpg", ".jpeg"):
+        raw += ".png"
     return raw
 
 
