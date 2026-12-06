@@ -1312,8 +1312,14 @@ class LlamaServerManager:
         startup_timeout: float = 300.0,
         hardware_probe: Optional[Callable[[], dict]] = None,
         memory_guard: Optional[bool] = None,
+        explicit_binary: bool = False,
     ) -> None:
         self.binary = Path(binary) if binary else _default_binary()
+        # An explicit CLI/env choice must not be replaced by a per-backend
+        # build: `hive serve --llama-server PATH` means exactly that path.
+        self.explicit_binary = explicit_binary or bool(
+            os.environ.get("HARNESS_LLAMA_SERVER", "").strip()
+        )
         # Persisted override from previous directory selection
         persisted: Optional[Path] = None
         try:
@@ -1757,7 +1763,8 @@ class LlamaServerManager:
         ``backend`` selects a per-backend llama-server binary from
         ``tools/backends/<backend>/`` (vulkan | rocm | cuda | cpu | sycl;
         fetched via `hive backends fetch`). Unset/unknown falls back to the
-        default binary. ``embedding`` enables ``--embedding`` mode for
+        default binary. An explicit binary (``--llama-server``) wins over the
+        per-backend lookup. ``embedding`` enables ``--embedding`` mode for
         embedding models (bge-m3, nomic-embed, etc. — uses ``--pooling``
         when provided)."""
         if pooling is not None:
@@ -1774,10 +1781,12 @@ class LlamaServerManager:
             raise RuntimeError(
                 f"unknown backend '{backend_name}'; known: {', '.join(BACKENDS)}")
         if backend_name:
-            override = _binary_for_backend(backend_name)
+            override = (
+                None if self.explicit_binary else _binary_for_backend(backend_name)
+            )
             if override is not None:
                 binary = override
-            elif backend_name != "vulkan":
+            elif backend_name != "vulkan" and not self.explicit_binary:
                 # the default binary IS the vulkan build; anything else must
                 # be fetched explicitly
                 raise RuntimeError(

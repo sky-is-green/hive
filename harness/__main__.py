@@ -307,6 +307,7 @@ def main(argv: list[str] | None = None) -> int:
 
     kwargs["models_manager"] = LlamaServerManager(
         binary=Path(args.llama_server) if args.llama_server else None,
+        explicit_binary=bool(args.llama_server),
         models_dir=Path(args.models_dir) if args.models_dir else None,
         log_dir=Path(args.log_dir),
         port=args.llama_port,

@@ -623,6 +623,7 @@ def run(args: argparse.Namespace) -> int:
 
     models = LlamaServerManager(
         binary=Path(args.llama_server) if args.llama_server else None,
+        explicit_binary=bool(args.llama_server),
         models_dir=Path(args.models_dir) if args.models_dir else None,
         host=args.host,
         log_dir=Path(args.log_dir) if args.log_dir else None,

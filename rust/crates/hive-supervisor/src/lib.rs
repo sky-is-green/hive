@@ -898,17 +898,16 @@ fn wait_healthy(engine: &mut Engine, timeout: f64) -> Result<(), String> {
 }
 
 fn binary_for(backend: &str, options: &Options) -> Result<PathBuf, String> {
+    if let Some(explicit) = &options.llama_server
+        && explicit.is_file()
+    {
+        return Ok(explicit.clone());
+    }
     if let Some(raw) = std::env::var_os("HARNESS_LLAMA_SERVER") {
         let path = PathBuf::from(raw);
         if path.is_file() {
             return Ok(path);
         }
-    }
-    if let Some(explicit) = &options.llama_server
-        && explicit.is_file()
-        && (backend == "vulkan" || backend.is_empty())
-    {
-        return Ok(explicit.clone());
     }
     for base in [
         options.repo.join("tools/backends"),

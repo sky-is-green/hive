@@ -178,6 +178,56 @@ def test_load_uses_backend_binary(tmp_path, monkeypatch):
     assert info["backend"] == "rocm"
 
 
+@pytest.mark.parametrize("source", ["flag", "env"])
+def test_explicit_binary_beats_the_backend_lookup(tmp_path, monkeypatch, source):
+    """`--llama-server PATH` / HARNESS_LLAMA_SERVER must spawn PATH."""
+    import harness.models as mm
+
+    monkeypatch.setattr(mm, "REPO_ROOT", tmp_path)
+    rocm_exe = tmp_path / "tools" / "backends" / "rocm" / (
+        "llama-server.exe" if os.name == "nt" else "llama-server")
+    rocm_exe.parent.mkdir(parents=True)
+    rocm_exe.write_bytes(b"x")
+    explicit = tmp_path / "chosen" / "llama-server"
+    explicit.parent.mkdir(parents=True)
+    explicit.write_bytes(b"x")
+
+    spawned = {}
+
+    def fake_spawner(cmd, stdout=None, stderr=None, env=None):
+        spawned["cmd"] = cmd
+        return FakeProc()
+
+    def fake_prober(base_url):
+        gguf = next((a for a in spawned["cmd"] if a.endswith(".gguf")), "fake")
+        return Path(gguf).stem
+
+    blocker = socket.socket()
+    blocker.bind(("127.0.0.1", 0))
+    free_port = blocker.getsockname()[1]
+    blocker.close()
+
+    if source == "env":
+        monkeypatch.setenv("HARNESS_LLAMA_SERVER", str(explicit))
+        binary, explicit_binary = None, False
+    else:
+        binary, explicit_binary = explicit, True
+    mgr = LlamaServerManager(
+        binary=binary,
+        explicit_binary=explicit_binary,
+        models_dir=tmp_path / "models",
+        log_dir=tmp_path / "logs",
+        port=free_port,
+        spawner=fake_spawner,
+        prober=fake_prober,
+        startup_timeout=5,
+    )
+    (tmp_path / "models" / "tiny.gguf").write_bytes(b"x")
+
+    mgr.start(model="tiny.gguf", backend="rocm", port=free_port)
+    assert spawned["cmd"][0] == str(explicit)
+
+
 def test_lfm3_launch_disables_reasoning_on_any_backend(manager, monkeypatch):
     """HIVE-Q4-002: the roster answers in ``content``, not reasoning_content.
 
