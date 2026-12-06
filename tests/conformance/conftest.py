@@ -59,6 +59,7 @@ def native_encoder() -> str:
     while time.time() < deadline:
         if process.poll() is not None:
             stderr = process.stderr.read() if process.stderr else ""
+            process.wait(timeout=5)
             if "no cached" in stderr or "HIVE_ENCODER_DIR" in stderr:
                 pytest.skip(f"hive-encoder model unavailable: {stderr.strip()}")
             raise AssertionError(f"hive-encoder exited during startup: {stderr}")
@@ -72,6 +73,7 @@ def native_encoder() -> str:
             time.sleep(0.05)
     else:
         process.kill()
+        process.wait(timeout=5)
         raise AssertionError("hive-encoder did not become ready")
     try:
         yield f"http://127.0.0.1:{port}"
