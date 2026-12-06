@@ -80,15 +80,18 @@ def test_return_queries_lexically_retrievable():
         answers = _fixture_answer_map([conv])
         cid = conv["conversation_id"]
         turns = conv["turns"]
+        n_a = conv["establish_turns"]
+        c_start = 2 * n_a + 2 * conv["filler_turns"]
+        prior_turns = turns[:c_start]
         for q in conv["return_queries"]:
             facts = _answer_fact_terms(q, answers[cid][q])
-            assert facts, f"empty answer facts for return query: {q}"
+            assert len(facts) > 0, f"empty answer facts for return query: {q}"
             q_terms = _content_terms(q)
             hit = any(
                 t["role"] == "assistant"
                 and (_content_terms(t["content"]) & q_terms)
                 and (facts & _content_terms(t["content"]))
-                for t in turns
+                for t in prior_turns
             )
             assert hit, f"return query not lexically retrievable: {q}"
 

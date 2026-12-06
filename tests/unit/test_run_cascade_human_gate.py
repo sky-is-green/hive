@@ -116,3 +116,15 @@ def test_later_triggers_are_compact():
     assert output.count("This is the first trigger") == 1
     assert "still unresolved" in output
     assert gate.asked == 2
+
+
+def test_keep_is_not_offered_when_the_checker_failed():
+    gate, lines = _gate(["s", "42", ""])
+    decision = _ask(gate, checker_ok=False)
+
+    output = "\n".join(lines)
+    assert decision["choice"] == "solve"
+    assert decision["mode"] == "answer"
+    assert decision["answer"] == "42"
+    assert "PASSED" not in output
+    assert "false reject" not in output

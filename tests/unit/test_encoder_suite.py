@@ -101,6 +101,7 @@ def test_the_corpus_loader_skips_what_it_cannot_read(tmp_path):
 
 def test_the_finetune_examples_carry_a_hard_negative(conversations):
     """Every training example is anchor/positive/negative."""
+    pytest.importorskip("torch")
     from experiments.encoder_finetune import build_examples
 
     examples = build_examples(conversations)

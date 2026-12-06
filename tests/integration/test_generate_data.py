@@ -97,6 +97,7 @@ def test_generate_data_max_tokens_cap(tmp_path):
     assert code == 0
     report = json.loads((out / "run_report.json").read_text(encoding="utf-8"))
     assert report["aggregate"]["user_turns"] >= 1
+    assert report["engine"]["max_tokens"] == 32
 
 
 def test_generate_data_confidence_flag(tmp_path):
@@ -107,7 +108,8 @@ def test_generate_data_confidence_flag(tmp_path):
         "--confidence", "off",
     ])
     assert code == 0
-    assert (out / "run_report.json").exists()
+    report = json.loads((out / "run_report.json").read_text(encoding="utf-8"))
+    assert report["confidence"] == "off"
     assert not (out / "run.lock").exists()  # lock released on completion
 
 

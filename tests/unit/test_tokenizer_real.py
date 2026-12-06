@@ -6,9 +6,12 @@ real tokenizer.json in tmp and verify: (1) the active tokenizer changes
 counts, (2) the heuristic stays the default, (3) a bad path falls back.
 """
 
+import importlib.util
 import json
 import re
 from pathlib import Path
+
+import pytest
 
 from cortex.tokenizer import (
     Tokenizer,
@@ -16,6 +19,11 @@ from cortex.tokenizer import (
     estimate_tokens,
     set_active_tokenizer,
 )
+
+requires_tokenizers = pytest.mark.skipif(
+    importlib.util.find_spec("tokenizers") is None,
+    reason="tokenizers package is not installed")
+
 
 
 def _write_wordpiece_tokenizer(path: Path) -> Path:
@@ -53,6 +61,7 @@ def test_heuristic_is_default():
     assert estimate_tokens("a" * 40) == 10
 
 
+@requires_tokenizers
 def test_real_tokenizer_counts_differ_and_are_exact(tmp_path):
     tok_path = _write_wordpiece_tokenizer(tmp_path / "tokenizer.json")
     tok = Tokenizer(use_real=True, tokenizer_path=str(tok_path))
@@ -62,6 +71,7 @@ def test_real_tokenizer_counts_differ_and_are_exact(tmp_path):
     assert tok.count("") == 1
 
 
+@requires_tokenizers
 def test_set_active_tokenizer_changes_estimate(tmp_path):
     tok_path = _write_wordpiece_tokenizer(tmp_path / "tokenizer.json")
     tok = Tokenizer(use_real=True, tokenizer_path=str(tok_path))
@@ -81,6 +91,7 @@ def test_bad_tokenizer_path_falls_back():
     assert tok.count("whatever text") == max(1, len("whatever text") // 4)
 
 
+@requires_tokenizers
 def test_tokenizer_from_model_json_helper(tmp_path):
     from cortex.tokenizer import tokenizer_from_model_json
 

@@ -44,7 +44,13 @@ def test_too_few_chunks_no_reset():
 
 
 def test_no_recent_chunks_no_reset():
-    detector = TopicDriftDetector(embed_fn=lambda t: np.array([1.0]))
-    all_chunks = _chunks(["a"] * 6)
+    calls = []
+    detector = TopicDriftDetector(
+        embed_fn=lambda t: calls.append(t) or np.array([1.0]))
+    # Distinct contents so the RC1 fingerprint guard does not collapse them;
+    # enough history to pass the minimum-chunk check.
+    all_chunks = _chunks([f"chunk {i}" for i in range(6)])
     result = detector.check([], all_chunks)
+    assert result.drift_score == 0.0
     assert result.should_reset is False
+    assert calls == []  # no embedding work without recent chunks

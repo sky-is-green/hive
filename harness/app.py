@@ -4691,6 +4691,8 @@ def create_app(
         dst = str(body.get("agentPreset") or body.get("id") or "").strip()
         if not src or not dst:
             raise HTTPException(422, "from and agentPreset required")
+        if not _AGENT_PRESET_ID.match(src) or not _AGENT_PRESET_ID.match(dst):
+            raise HTTPException(422, "preset ids must match ^[a-z0-9][a-z0-9-]*$")
         # Minimal copy: duplicate directory from shipped presets
         import shutil
         shipped = REPO_ROOT.parent / "hivebench-studio" / "apps" / "cli" / "config" / "agent-presets" / src
@@ -4717,6 +4719,8 @@ def create_app(
         pid = str(body.get("agentPreset") or body.get("id") or "").strip()
         if not pid:
             raise HTTPException(422, "agentPreset required")
+        if not _AGENT_PRESET_ID.match(pid):
+            raise HTTPException(422, "preset ids must match ^[a-z0-9][a-z0-9-]*$")
         target = _agent_presets_user_root() / pid
         if not target.is_dir():
             raise HTTPException(404, f"not a user preset: {pid}")
@@ -4737,6 +4741,8 @@ def create_app(
         pid = str(body.get("agentPreset") or body.get("id") or "").strip()
         if not pid:
             raise HTTPException(422, "agentPreset required")
+        if not _AGENT_PRESET_ID.match(pid):
+            raise HTTPException(422, "preset ids must match ^[a-z0-9][a-z0-9-]*$")
         # Search shipped then user; trust comes from the tree, not a path guess.
         shipped = (REPO_ROOT.parent / "hivebench-studio" / "apps" / "cli"
                    / "config" / "agent-presets" / pid / "agent.cordis.yml")

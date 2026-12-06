@@ -222,14 +222,20 @@ def test_missing_approval_is_a_clear_error(tmp_path):
 
 
 def test_audit_is_append_only_and_hashes_args(tmp_path):
+    import json
+
+    from harness.security import _json_hash
+
     gateway = _gateway(tmp_path)
-    pending = gateway.authorize(_spec(), _req())
+    request = _req()
+    pending = gateway.authorize(_spec(), request)
     gateway.decide(pending["request_id"], "once")
     text = gateway.state.tool_audit_file().read_text(encoding="utf-8")
-    assert "tool.pending" in text and "tool.approved" in text
-    assert "args_sha256" in text
+    rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    assert [row["event"] for row in rows] == ["tool.pending", "tool.approved"]
     assert '"argv"' not in text  # arguments are hashed, not written raw
-    assert len(text.splitlines()) >= 2
+    assert rows[0]["args_sha256"] == _json_hash(request.args)
+    assert rows[0]["request_id"] == rows[1]["request_id"]
 
 
 def test_tool_spec_unknown_metadata_defaults_to_side_effect():

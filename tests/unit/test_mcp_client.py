@@ -69,17 +69,21 @@ def test_explicit_conversation_id_switches_scope_and_isolates():
     assert other.payload["assembled_content"] == ""
 
 
-def test_missing_conversation_id_is_a_tool_error_from_sidecar():
+def test_missing_conversation_id_uses_the_client_default():
     client, fake = _mcp()
     result = client.call_tool("splinter_search", {"query": "q"})
-    # FakeSidecar mirrors the server's required-argument validation.
     assert result.ok
-    # call_tool injects the client default, so no error here; the sidecar still
-    # rejects a blank one.
-    blank = client.call_tool(
+    assert fake.last_search["conversation_id"] == "conv-1"
+
+
+def test_sidecar_validation_error_is_propagated():
+    client, fake = _mcp()
+    fake.rpc_error = {"code": -32602,
+                      "message": "conversation_id is required"}
+    result = client.call_tool(
         "splinter_search", {"query": "q", "conversation_id": "  "})
-    assert not blank.ok
-    assert "conversation_id" in blank.error
+    assert not result.ok
+    assert result.error == "conversation_id is required"
 
 
 def test_jsonrpc_error_is_reported_not_raised():

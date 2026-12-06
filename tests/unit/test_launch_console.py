@@ -30,12 +30,20 @@ def client(tmp_path):
     return test_client
 
 
-def test_strata_configs_answers(client):
+def test_strata_configs_answers(client, tmp_path):
+    repo = tmp_path / "strata"
+    repo.mkdir()
+    (repo / "strata-one.json").write_text(
+        '{"model_name":"face","backend":"rocm","port":8081,'
+        '"gpu":[0,1],"args":["--ctx","8192"]}')
+    (repo / "strata-bad.json").write_text("{not json")
+    client.put("/v1/studio/settings", json={"strata_repo": str(repo)})
     body = client.get("/v1/strata/configs").json()
-    assert "repo" in body
-    assert isinstance(body["configs"], list)
-    for entry in body["configs"]:
-        assert entry["file"].endswith(".json")
+    assert body["repo"] == str(repo)
+    assert body["configs"] == [{
+        "file": "strata-one.json", "model_name": "face",
+        "backend": "rocm", "port": 8081, "gpus": [0, 1], "args": 2,
+    }]
 
 
 def test_strata_launch_needs_a_config(client):

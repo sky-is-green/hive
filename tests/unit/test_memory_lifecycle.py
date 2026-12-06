@@ -1,4 +1,4 @@
-﻿"""Memory-lifecycle tests: conversations are bounded, loggers close, and
+"""Memory-lifecycle tests: conversations are bounded, loggers close, and
 nothing accumulates when browser sessions come and go (HARNESS-SPEC M4)."""
 
 import json

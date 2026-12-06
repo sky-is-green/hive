@@ -64,7 +64,7 @@ def test_malformed_json_raises():
     auditor = Auditor(generate_fn=lambda p: "not json")
     import pytest
 
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError, match="non-JSON"):
         auditor.evaluate_turn(_record(1))
 
 

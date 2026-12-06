@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -36,8 +37,17 @@ def test_rust_install_layout_and_entry_point(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     for name in ("hive", "hive-daemon", "hive-encoder", "hive-memory", "hive-sandbox"):
-        assert (prefix / "bin" / name).is_file(), name
-    assert (prefix / "share" / "hive" / "webui" / "index.html").is_file()
+        binary = prefix / "bin" / name
+        assert binary.is_file(), name
+        assert os.access(binary, os.X_OK), f"{name} is not executable"
+    index = prefix / "share" / "hive" / "webui" / "index.html"
+    assert index.is_file()
+    html = index.read_text(encoding="utf-8")
+    assets = re.findall(
+        r'(?:src|href)="/([^"?]+\.(?:js|css|svg|png|jpe?g|woff2?))', html)
+    missing = [asset for asset in assets
+               if not (index.parent / asset).is_file()]
+    assert not missing, f"installed shell is missing: {missing}"
     install = json.loads((prefix / "share" / "hive" / "install.json").read_text())
     assert install["name"] == "hive"
     assert install["version"]

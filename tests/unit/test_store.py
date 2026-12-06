@@ -61,15 +61,19 @@ def test_all_chunks_consistent_order():
     assert store.all_contents() == ["one", "two", "three"]
 
 
-def test_deletion_candidates_overflow():
-    store = ContextStore(max_chunks=2)
-    store.add_chunk(1, "oldest")
-    store.add_chunk(2, "middle")
-    store.add_chunk(3, "newest")
-    # the cap is enforced on add: oldest (least-recently-referenced) is evicted
-    assert store.count() == 2
-    assert store.chunks[store.turn_index[3][0]].content == "newest"
-    assert store.turn_index.get(1) is None
+def test_deletion_candidates_report_lru_before_eviction():
+    store = ContextStore(max_chunks=3)
+    oldest = store.add_chunk(1, "oldest")
+    middle = store.add_chunk(2, "middle")
+    newest = store.add_chunk(3, "newest")
+    # Simulate the store crossing its cap without evicting yet: the API must
+    # report exactly the chunks that add_chunk would remove, LRU first.
+    store.max_chunks = 2
+    assert [c.id for c in store.get_deletion_candidates()] == [oldest]
+    store.max_chunks = 1
+    assert [c.id for c in store.get_deletion_candidates()] == [oldest, middle]
+    store.max_chunks = 3
+    assert store.get_deletion_candidates() == []
 
 
 def test_overflow_evicts_lru_with_metadata():

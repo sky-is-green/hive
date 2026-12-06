@@ -76,8 +76,14 @@ def _port_free(port: int, host: str = "127.0.0.1") -> bool:
 def encoder_dir() -> Optional[Path]:
     """The first folder with both ONNX model and tokenizer."""
     candidates = []
-    if os.environ.get("HIVE_ENCODER_DIR"):
-        candidates.append(Path(os.environ["HIVE_ENCODER_DIR"]))
+    explicit = os.environ.get("HIVE_ENCODER_DIR")
+    if explicit:
+        # An explicit path is authoritative: do not silently fall through to
+        # a different model when it is incomplete.
+        path = Path(explicit)
+        if (path / "onnx/model.onnx").is_file() and (path / "tokenizer.json").is_file():
+            return path
+        return None
     home = os.environ.get("HIVE_HOME")
     if home:
         candidates.append(Path(home) / "models" / "encoder")

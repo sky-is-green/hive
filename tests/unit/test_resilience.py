@@ -38,7 +38,7 @@ class DownTransport:
 
 def test_backend_malformed_response_raises():
     backend = OpenAICompatBackend(base_url="localhost", transport=MalformedTransport())
-    with pytest.raises(Exception):
+    with pytest.raises(KeyError):
         backend.generate("ctx", "q")
 
 
@@ -49,7 +49,7 @@ def test_backend_health_false_when_down():
 
 def test_auditor_malformed_json_raises():
     auditor = Auditor(generate_fn=lambda p: "not json")
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError, match="non-JSON"):
         auditor.evaluate_turn(TurnRecord(1, "c", "q", "r"))
 
 

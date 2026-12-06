@@ -180,3 +180,14 @@ def test_call_missing_reason_and_headless_are_denied(client):
     headless = _call(client, headless=True).json()
     assert headless["status"] == "denied"
     assert headless["reason"] == "headless side-effect"
+
+
+def test_agent_status_does_not_claim_enforcement_before_verification(client):
+    service = client.app.state.agent
+    service._hook_installed = True
+    service._hook_preflight_key = None
+    service._hook_runtime_verified = False
+    body = client.get("/v1/agent/status").json()
+    assert body["gateway_configured"] is True
+    assert body["gateway_enforced"] is False
+    assert body["gateway_hook"]["verified"] is False

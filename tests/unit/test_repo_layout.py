@@ -4,25 +4,39 @@ This repo (hive) holds the evaluation suite (`experiments/`, `testing/`,
 `tests/`) and the HiveBench Studio sidecar (`harness/`) with flat top-level
 import names; the system under test lives in the absorbed `splinter/`
 project. That project is resolved (env -> local project -> walk-up -> primary checkout)
-by `conftest.resolve_splinter_home`, which also fails loudly rather than
+by `CONFTEST.resolve_splinter_home`, which also fails loudly rather than
 returning a non-existent path. These tests pin the invariants the split
 depends on: no stray package dirs at the root, pyproject declaring all trees,
 the vocab data present in the sibling `splinter` tree, the test runner's path
 constants resolving, and the sibling resolution order itself.
 """
 
+import importlib.util
 import tomllib
 from pathlib import Path
 
 import pytest
-from setuptools import find_packages
-
-import conftest
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _root_conftest():
+    """Load the repository-root conftest by path.
+
+    ``import conftest`` is ambiguous when the conformance directory's local
+    conftest is also on sys.path; the root module is the one with the resolver.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "hive_root_conftest", ROOT / "conftest.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+CONFTEST = _root_conftest()
 # Resolve the sibling through the same order conftest uses (env -> walk-up ->
 # primary checkout) so the guard and the runner cannot disagree.
-SPLINTER_HOME = Path(conftest.resolve_splinter_home(str(ROOT)))
+SPLINTER_HOME = Path(CONFTEST.resolve_splinter_home(str(ROOT)))
 HIVE = SPLINTER_HOME / "splinter"
 
 PACKAGE_ROOTS = ("experiments", "testing", "tests", "harness")
@@ -72,6 +86,10 @@ def test_pyproject_declares_all_trees():
 
 
 def test_find_packages_resolves_flat_names():
+    pytest.importorskip("setuptools",
+                        reason="setuptools is required for find_packages")
+    from setuptools import find_packages
+
     found = set(find_packages(where=str(ROOT)))
     assert EXPECTED_PACKAGES <= found
     # flat names, not nested: nothing may reintroduce a hivebench.* shadow
@@ -113,7 +131,7 @@ def test_resolve_splinter_prefers_env_override(tmp_path):
     root = tmp_path / "worktrees" / "hivebench" / "hivebench-T46"
     root.mkdir(parents=True)
 
-    resolved = conftest.resolve_splinter_home(
+    resolved = CONFTEST.resolve_splinter_home(
         str(root), env={"SPLINTER_HOME": str(override)}
     )
 
@@ -126,7 +144,7 @@ def test_resolve_splinter_walks_up_from_worktree(tmp_path):
     sibling = tmp_path / "splinter-memory"
     sibling.mkdir()
 
-    resolved = conftest.resolve_splinter_home(str(root), env={})
+    resolved = CONFTEST.resolve_splinter_home(str(root), env={})
 
     assert Path(resolved) == sibling
 
@@ -134,7 +152,7 @@ def test_resolve_splinter_walks_up_from_worktree(tmp_path):
 def test_resolve_splinter_prefers_local_project(tmp_path):
     root = tmp_path / "hive"
     (root / "splinter" / "splinter").mkdir(parents=True)
-    resolved = conftest.resolve_splinter_home(str(root), env={})
+    resolved = CONFTEST.resolve_splinter_home(str(root), env={})
     assert Path(resolved) == root / "splinter"
 
 
@@ -144,7 +162,7 @@ def test_resolve_splinter_walks_up_to_legacy_strata(tmp_path):
     legacy = tmp_path / "strata-memory"
     legacy.mkdir()
 
-    resolved = conftest.resolve_splinter_home(str(root), env={})
+    resolved = CONFTEST.resolve_splinter_home(str(root), env={})
 
     assert Path(resolved) == legacy
 
@@ -162,7 +180,7 @@ def test_resolve_splinter_falls_back_to_primary_checkout(tmp_path):
         f"gitdir: {primary / '.git' / 'worktrees' / 'wt'}\n", encoding="utf-8"
     )
 
-    resolved = conftest.resolve_splinter_home(str(root), env={})
+    resolved = CONFTEST.resolve_splinter_home(str(root), env={})
 
     assert Path(resolved) == sibling
 
@@ -170,8 +188,8 @@ def test_resolve_splinter_falls_back_to_primary_checkout(tmp_path):
 def test_resolve_splinter_rejects_missing_env_override(tmp_path):
     missing = tmp_path / "does-not-exist"
 
-    with pytest.raises(conftest.SplinterHomeNotFound) as excinfo:
-        conftest.resolve_splinter_home(
+    with pytest.raises(CONFTEST.SplinterHomeNotFound) as excinfo:
+        CONFTEST.resolve_splinter_home(
             str(tmp_path), env={"SPLINTER_HOME": str(missing)}
         )
 
@@ -182,10 +200,10 @@ def test_resolve_splinter_fails_loudly_when_nothing_resolves(tmp_path, monkeypat
     root = tmp_path / "worktrees" / "hivebench" / "hivebench-T46"
     root.mkdir(parents=True)
     # Force every filesystem probe to miss, including the primary-checkout path.
-    monkeypatch.setattr(conftest, "_is_dir", lambda path: False)
+    monkeypatch.setattr(CONFTEST, "_is_dir", lambda path: False)
 
-    with pytest.raises(conftest.SplinterHomeNotFound) as excinfo:
-        conftest.resolve_splinter_home(str(root), env={})
+    with pytest.raises(CONFTEST.SplinterHomeNotFound) as excinfo:
+        CONFTEST.resolve_splinter_home(str(root), env={})
 
     message = str(excinfo.value)
     # Loud failure prints the paths it resolved to, rather than continuing.

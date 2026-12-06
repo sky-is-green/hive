@@ -31,11 +31,19 @@ def test_every_nav_page_has_a_section():
     assert pages <= sections, f"nav pages without sections: {sorted(pages - sections)}"
 
 
-def test_every_script_asset_exists():
-    srcs = re.findall(r'<script src="/([^"?]+)', _html())
-    assert srcs, "no script assets found"
-    missing = [src for src in srcs if not (ROOT / src).is_file()]
+def test_every_local_asset_exists():
+    assets = re.findall(
+        r'(?:src|href)="/([^"?]+\.(?:js|css|svg|png|jpe?g|woff2?))', _html())
+    assert assets, "no local assets found"
+    missing = [asset for asset in assets if not (ROOT / asset).is_file()]
     assert not missing, f"missing shell assets: {missing}"
+
+
+def test_hash_router_covers_every_nav_page():
+    """Deep links must not drift from the nav; derive the list from the DOM."""
+    script = (ROOT / "app.js").read_text(encoding="utf-8")
+    assert 'const pageNames = [' not in script
+    assert 'querySelectorAll("#nav [data-page]")' in script
 
 
 def test_the_suggestions_inbox_is_removed():

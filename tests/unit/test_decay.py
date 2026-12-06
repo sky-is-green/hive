@@ -58,3 +58,30 @@ def test_missing_raw_score_is_zero():
     c = _chunk("c", turn=50, last_ref=50)
     eff = matrix.apply([c], 50, {})
     assert eff[c.id] == 0.0
+
+@pytest.mark.parametrize("age,expected", [(19, 1.0), (20, 1.0), (21, 0.5),
+                                          (30, 0.5), (49, 0.5)])
+def test_stale_boundary_and_age_cap(age, expected):
+    matrix = DecayMatrix()
+    chunk = _chunk("c", turn=50, last_ref=50 - age)
+    eff = matrix.apply([chunk], 50, {chunk.id: 1.0})
+    assert eff[chunk.id] == pytest.approx(expected)
+
+
+def test_stale_threshold_and_factor_overrides():
+    matrix = DecayMatrix()
+    chunk = _chunk("c", turn=50, last_ref=39)  # age 11
+    eff = matrix.apply([chunk], 50, {chunk.id: 1.0},
+                       stale_threshold=10, stale_factor=0.1)
+    assert eff[chunk.id] == pytest.approx(0.1)
+    zero = matrix.apply([chunk], 50, {chunk.id: 1.0},
+                        stale_threshold=10, stale_factor=0.0)
+    assert zero[chunk.id] == 0.0
+
+
+def test_exempt_chunk_keeps_raw_score():
+    matrix = DecayMatrix()
+    chunk = _chunk("c", turn=50, last_ref=10)  # age 40, would be stale
+    eff = matrix.apply([chunk], 50, {chunk.id: 0.8},
+                       exempt_ids={chunk.id})
+    assert eff[chunk.id] == pytest.approx(0.8)

@@ -161,3 +161,18 @@ def test_telemetry_log_summary_and_grouping():
     assert summary["D2"]["async"] == 1
     log.clear()
     assert len(log) == 0
+
+
+def test_partial_handler_batch_marks_missing_results_as_errors():
+    broker = JudgementBroker()
+    broker.register_handler(
+        "C1", lambda batch: [result_for(batch[0], "qa", 0.7)]
+    )
+    broker.submit(_j("a"))
+    broker.submit(_j("b"))
+    results = broker.run_pending()
+
+    by_id = {r.judgement_id: r for r in results}
+    assert by_id["a"].state is JudgementState.DONE
+    assert by_id["b"].state is JudgementState.ERROR
+    assert "handler returned no result" in (by_id["b"].error or "")

@@ -285,13 +285,13 @@ def test_hybrid_overcount_factor_is_8x_against_the_old_formula():
     assert _within(est.bytes_at(1, "f16") / KIB, 64.0, 0.001)
 
 
-def test_fit_gpu_layers_offloads_more_on_a_hybrid_than_a_dense_assumption():
+def test_fit_gpu_layers_offloads_more_on_a_hybrid_than_a_dense_assumption(tmp_path):
     """Same weights, same card: the hybrid packs strictly more layers on-GPU.
 
     This is the user-visible payoff of the fix — the old estimate reserved 8x
     the VRAM it needed and needlessly offloaded layers to system memory.
     """
-    model = _sparse(Path("m.gguf"), 20.0)
+    model = _sparse(tmp_path / "m.gguf", 20.0)
     hw = {"vram_free_gb": 20.0}
     hybrid = mm.fit_gpu_layers(model, ctx_size=32768, hardware=hw,
                                gguf_meta=_hybrid_meta())
@@ -317,9 +317,9 @@ def test_fit_gpu_layers_offloads_more_on_a_hybrid_than_a_dense_assumption():
     assert hybrid == int((budget - 16 * 8 * (128 + 128) * 32768 * 2) // per_layer)
 
 
-def test_fit_gpu_layers_kv_cache_type_is_honoured():
+def test_fit_gpu_layers_kv_cache_type_is_honoured(tmp_path):
     """q8_0 KV frees headroom that f16 does not."""
-    model = _sparse(Path("m.gguf"), 20.0)
+    model = _sparse(tmp_path / "m.gguf", 20.0)
     hw = {"vram_free_gb": 20.0}
     meta = _hybrid_meta()
     # Force a mid-range answer so the delta cannot be clipped at 0 or 64.

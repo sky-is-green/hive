@@ -139,7 +139,8 @@ def test_pending_then_approved_waits_for_decision():
 
     def get(url):
         calls.append(url)
-        return {"status": "approved"}
+        return ({"status": "pending", "request_id": "req-1"}
+                if len(calls) == 1 else {"status": "approved"})
 
     out = tool_hook.decide(
         _payload(),
@@ -149,7 +150,9 @@ def test_pending_then_approved_waits_for_decision():
         timeout_s=2,
     )
     assert out["status"] == "approved"
-    assert calls and "session_id=conv-1" in calls[0]
+    assert len(calls) == 2
+    assert "session_id=conv-1" in calls[0]
+    assert "request_id=req-1" in calls[0]
 
 
 def test_denied_decision_blocks():
@@ -162,6 +165,47 @@ def test_denied_decision_blocks():
     )
     assert out["status"] == "denied"
     assert out["reason"] == "user denied"
+
+
+def test_pending_then_timeout_is_fail_closed():
+    with pytest.raises(tool_hook.HookError, match="timed out"):
+        tool_hook.decide(
+            _payload(),
+            post=lambda url, body: {"status": "pending", "request_id": "req-1"},
+            get=lambda url: {"status": "pending"},
+            sleep=lambda _: None,
+            timeout_s=0.01,
+        )
+
+
+def test_main_exit_codes_and_real_unreachable_gateway(capsys, monkeypatch):
+    import sys
+    import urllib.error
+
+    class Input:
+        def read(self):
+            return json.dumps(_payload())
+
+    monkeypatch.setattr(sys, "stdin", Input())
+    monkeypatch.setattr(tool_hook, "decide",
+                        lambda payload: {"status": "approved"})
+    assert tool_hook.main() == 0
+    assert "blocked:" not in capsys.readouterr().err
+
+    monkeypatch.setattr(sys, "stdin", Input())
+    monkeypatch.setattr(tool_hook, "decide",
+                        lambda payload: {"status": "denied",
+                                         "reason": "user denied"})
+    assert tool_hook.main() == 2
+    assert "blocked: user denied" in capsys.readouterr().err
+
+    monkeypatch.setattr(sys, "stdin", Input())
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda *a, **k: (_ for _ in ()).throw(
+            urllib.error.URLError("gateway down")))
+    assert tool_hook.main() == 2
+    assert "blocked:" in capsys.readouterr().err
 
 
 def test_missing_gateway_is_fail_closed(capsys, monkeypatch):

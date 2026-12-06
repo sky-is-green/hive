@@ -25,8 +25,8 @@ def test_encoder_dir_requires_both_files(tmp_path, monkeypatch):
     (model / "onnx").mkdir(parents=True)
     (model / "onnx" / "model.onnx").write_bytes(b"x")
     monkeypatch.setenv("HIVE_ENCODER_DIR", str(model))
-    # No tokenizer: this candidate is not usable.
-    assert ne.encoder_dir() != model
+    # No tokenizer: an explicit incomplete path is rejected, not bypassed.
+    assert ne.encoder_dir() is None
 
 
 def test_encoder_binary_env_must_exist(tmp_path, monkeypatch):

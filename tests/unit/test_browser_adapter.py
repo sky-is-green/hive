@@ -20,7 +20,7 @@ def _browser_ready() -> bool:
     return bool(browser_adapter.status().get("available"))
 
 
-pytestmark = pytest.mark.skipif(
+needs_browser = pytest.mark.skipif(
     not _browser_ready(), reason="Playwright Chromium is not installed")
 
 
@@ -91,6 +91,7 @@ def state(tmp_path):
     return StatePaths(tmp_path / "state").ensure()
 
 
+@needs_browser
 def test_browse_private_needs_grant_then_approval(page_server, state):
     with pytest.raises(WebFetchError) as exc:
         browser_adapter.browse(page_server.origin + "/", session_id="s1",
@@ -108,6 +109,7 @@ def test_browse_private_needs_grant_then_approval(page_server, state):
     assert page_server.hits >= 1
 
 
+@needs_browser
 def test_redirect_to_a_second_private_origin_is_blocked(state):
     other = _Server().start()
     first = _Server().start()
@@ -128,6 +130,7 @@ def test_redirect_to_a_second_private_origin_is_blocked(state):
         other.close()
 
 
+@needs_browser
 def test_api_browser_status_and_browse(page_server, tmp_path):
     app = create_app(
         providers_file=tmp_path / "providers.local.json",

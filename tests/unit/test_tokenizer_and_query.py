@@ -1,5 +1,7 @@
 """Tests for tokenizer utility (E5) and log query tool (E4)."""
 
+import sys
+
 from cortex.tokenizer import Tokenizer, estimate_tokens
 from logs.event_logger import EventLogger
 from logs.query import load_entries, summarize
@@ -14,10 +16,12 @@ def test_heuristic_tokenizer():
     assert Tokenizer(use_real=False).count("a" * 40) == 10
 
 
-def test_real_tokenizer_falls_back_when_unavailable():
+def test_real_tokenizer_falls_back_when_unavailable(monkeypatch):
+    monkeypatch.setitem(sys.modules, "tiktoken", None)
     t = Tokenizer(use_real=True)
-    assert t.count("hello world") >= 1
-    assert t.is_real is False or t.is_real is True  # either path returns a count
+    assert t.is_real is False
+    assert "heuristic" in t.label
+    assert t.count("a" * 40) == 10
 
 
 def test_log_query_summarize(tmp_path):

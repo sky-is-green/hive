@@ -49,9 +49,10 @@ def test_every_line_is_valid_json(tmp_path):
     for path in tmp_path.glob("events-*.ndjson"):
         with open(path, encoding="utf-8") as f:
             lines = [ln for ln in f.read().splitlines() if ln.strip()]
-        assert lines, "file should contain lines"
+        assert len(lines) == 50, "all 50 events must be present"
         for line in lines:
             parsed = json.loads(line)  # must parse as valid JSON
+            assert isinstance(parsed, dict)
             validate_entry(parsed)
 
 

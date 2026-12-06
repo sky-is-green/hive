@@ -169,7 +169,8 @@ def test_docker_run_uses_the_pinned_image_and_hardening(
                         ("--cpus", "1"), ("--pids-limit", "128"),
                         ("--cap-drop", "ALL")):
         assert flag in command and command[command.index(flag) + 1] == value
-    assert "--security-opt" in command
+    assert command[command.index("--security-opt") + 1] == "no-new-privileges"
+    assert "--rm" in command
     assert command[command.index("--runtime") + 1] == "runsc"
     assert f"hive-sandbox:1@sha256:{'c' * 64}" in command
 

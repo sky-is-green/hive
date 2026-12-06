@@ -182,7 +182,7 @@ def test_type_predicates():
 # dispatch acceptance — one start/end pair; child tools carry the parent id
 
 
-def test_dispatch_emits_one_model_pair_and_parents_child_tools():
+def test_model_event_helpers_form_one_pair_and_parent_tools():
     emitted = []
     start = model_event(
         tier="worker", model="Qwen3.8-4B-Distill",
@@ -219,7 +219,7 @@ def test_dispatch_emits_one_model_pair_and_parents_child_tools():
     assert ends[0]["output"] == "the answer"
 
 
-def test_two_dispatches_have_distinct_model_ids():
+def test_two_model_events_have_distinct_ids():
     first = model_event(tier="worker", model="m", phase=PHASE_START)
     second = model_event(tier="worker", model="m", phase=PHASE_START)
     assert first["id"] != second["id"]

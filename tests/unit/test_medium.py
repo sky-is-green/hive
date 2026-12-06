@@ -17,7 +17,7 @@ def test_medium_interface_and_scores():
         assert s.source == "medium"
 
 
-def test_medium_differentiates_code_from_natural_language():
+def test_medium_score_pairs_pass_through_injected_scorer():
     def code_aware(q, chunk):
         return 1.0 if ("def " in chunk or "import " in chunk) else 0.0
 
@@ -29,6 +29,13 @@ def test_medium_differentiates_code_from_natural_language():
     assert scores[0].relevance_score > scores[1].relevance_score
     assert scores[0].relevance_score == 1.0
     assert scores[1].relevance_score == 0.0
+
+
+def test_medium_cross_mode_uses_query_joint_cosine(monkeypatch):
+    drone = MediumDrone(embed_fn=lambda text: np.array([1.0, 0.0]))
+    monkeypatch.setattr(drone, "_joint_embed",
+                        lambda query, chunk: np.array([1.0, 0.0]))
+    assert drone.score("q", ["chunk"])[0].relevance_score == pytest.approx(1.0)
 
 
 def test_empty_chunks_returns_empty():

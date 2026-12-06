@@ -43,7 +43,7 @@ def test_enable_medium_wires_real_medium_drone():
 def test_enable_medium_false_uses_placeholder():
     config = SplinterConfig(enable_medium=False)
     h = Splinter(config=config, ultra=FakeUltraSmall(), backend=None)
-    assert h.medium._score_pair_fn is not None  # placeholder, cheap
+    assert callable(h.medium._score_pair_fn)  # placeholder, cheap
 
 
 def test_store_grows_across_turns():

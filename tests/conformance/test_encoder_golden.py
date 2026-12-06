@@ -33,16 +33,27 @@ def test_rust_encoder_matches_frozen_vectors(tmp_path):
     payload = json.loads(GOLDEN.read_text())
     corpus = tmp_path / "texts.txt"
     corpus.write_text("\n".join(payload["texts"]) + "\n")
+    binary = _binary()
+    probe = subprocess.run(
+        [str(binary), "info", "--json"], text=True, capture_output=True,
+        timeout=30)
+    if probe.returncode != 0:
+        pytest.skip(f"encoder model unavailable: {probe.stderr.strip()}")
     result = subprocess.run(
-        [str(_binary()), "encode", "--file", str(corpus), "--json"],
+        [str(binary), "encode", "--file", str(corpus), "--json"],
         text=True,
         capture_output=True,
         timeout=120,
     )
-    if result.returncode != 0:
-        pytest.skip(f"encoder model unavailable: {result.stderr.strip()}")
+    assert result.returncode == 0, result.stderr
     actual = json.loads(result.stdout)
     assert actual["dimension"] == payload["dimension"]
+    assert len(actual["rows"]) == len(payload["vectors"]) == len(payload["texts"])
+    for row in actual["rows"]:
+        vector = row["vector"]
+        assert len(vector) == payload["dimension"]
+        assert all(math.isfinite(value) for value in vector)
+        assert math.sqrt(sum(value * value for value in vector)) > 1e-9
     cosines = [
         _cosine(row["vector"], expected)
         for row, expected in zip(actual["rows"], payload["vectors"])

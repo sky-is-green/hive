@@ -32,9 +32,11 @@ def test_keep_awake_lifecycle():
     # active may be False on non-Windows, but close() must always be safe
     assert isinstance(k.active, bool)
     k.close()
+    assert k.active is False
 
 
 def test_keep_awake_close_twice():
     k = KeepAwake()
     k.close()
     k.close()  # idempotent
+    assert k.active is False

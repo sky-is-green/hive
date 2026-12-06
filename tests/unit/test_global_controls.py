@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from harness.app import create_app
+from tests.support import install_fake_drone
 
 
 @pytest.fixture()
@@ -22,6 +23,7 @@ def client(tmp_path):
         log_dir=str(tmp_path / "logs"),
         state_dir=str(tmp_path / "state"),
     )
+    install_fake_drone(app)
     return TestClient(app)
 
 
@@ -46,16 +48,14 @@ def test_saving_a_block_keeps_the_others(client):
 
 def test_the_memory_defaults_reach_a_new_conversation(client):
     """A conversation that overrides nothing gets the global baseline."""
-    from harness.studio_settings import load_settings
-
     client.put("/v1/studio/settings",
                json={"memory_defaults": {"max_context": 16384}})
-    state_dir = client.app.state.harness.state_dir
-    settings = load_settings(state_dir)
-    assert settings["memory_defaults"]["max_context"] == 16384
-    # and the chat route merges it under the conversation's own overrides
-    merged = {**settings["memory_defaults"], **{"max_context": 32768}}
-    assert merged["max_context"] == 32768
+    st = client.app.state.harness
+    baseline = st.splinter_for("global-default", None, with_backend=False)
+    assert baseline.config.max_context == 16384
+    override = st.splinter_for("global-override", {"max_context": 32768},
+                               with_backend=False)
+    assert override.config.max_context == 32768
 
 
 def test_the_encoder_choice_is_stored(client):

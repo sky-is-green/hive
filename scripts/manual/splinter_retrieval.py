@@ -6,7 +6,7 @@ Phase 2: Ask targeted questions via /v1/splinter/curate and verify the
          correct facts appear in assembled_content.
 Phase 3: Dump inspection data for the final query to show chunk-level detail.
 
-Run: python -m tests.integration.test_splinter_retrieval
+Run: python scripts/manual/splinter_retrieval.py
 """
 from __future__ import annotations
 

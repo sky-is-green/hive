@@ -54,23 +54,19 @@ def protocol_results():
     return _suite().run()
 
 
-def test_protocol_runs_all_ten_predictions(protocol_results):
+def test_protocol_runs_all_eleven_predictions(protocol_results):
     results = protocol_results
     assert len(results) == 11
     assert [r.id for r in results] == [f"P{i}" for i in range(1, 12)]
     for r in results:
         assert r.title
         assert r.status in ("PASS", "FAIL", "SKIP", "REPORT")
+    assert any(r.status == "PASS" for r in results)
 
 
 def test_protocol_predictions_have_evidence_or_note(protocol_results):
     for r in protocol_results:
         assert r.evidence or r.note
-
-
-def test_protocol_stable_ids(protocol_results):
-    ids = {r.id for r in protocol_results}
-    assert ids == {f"P{i}" for i in range(1, 12)}
 
 
 def test_p11_comb_return_protocol_pass():

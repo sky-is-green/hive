@@ -2,6 +2,8 @@
 
 import pytest
 
+pytest.importorskip("torch", reason="P5 targeted masking needs torch")
+
 from experiments.p5_targeted_masking import run_experiment
 
 

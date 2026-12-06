@@ -58,6 +58,7 @@ class KeepAwake:
             self._thread.join(timeout=2)
         if self._fn is not None:
             self._fn(self._ES_CONTINUOUS)  # release the system-required flag
+        self.active = False
 
 
 class TermDashboard:

@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from harness.app import create_app
+from tests.support import install_fake_drone
 
 
 @pytest.fixture()
@@ -25,6 +26,7 @@ def client(tmp_path):
         log_dir=str(tmp_path / "logs"),
         state_dir=str(tmp_path / "state"),
     )
+    install_fake_drone(app)
     return TestClient(app)
 
 

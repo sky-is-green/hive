@@ -28,10 +28,14 @@ class FakeMedium:
         return [ChunkScore(i, 0.5, 0.85, source="medium") for i, _ in enumerate(chunks)]
 
 
+def _embed(content: str):
+    """Deterministic topic embedding: no salted hash, no collapsed concepts."""
+    return (np.array([1.0, 0.0, 0.0]) if "JWT" in content
+            else np.array([0.0, 1.0, 0.0]))
+
+
 def _build_store():
-    store = ContextStore(
-        embed_fn=lambda c: np.array([float(hash(c) % 1000) / 1000.0, 1.0])
-    )
+    store = ContextStore(embed_fn=_embed)
     for t in range(1, 26):
         store.add_chunk(t, f"authentication JWT token expiry {t} minutes for the schema")
     for t in range(26, 51):
@@ -81,5 +85,8 @@ def test_assembly_does_not_duplicate_concepts():
         drift_detector=TopicDriftDetector(embed_fn=lambda t: np.array([1.0, 0.0, 0.0])),
         budget=AdaptiveBudget(), max_context=8192,
     )
-    # unique selected ids
+    # unique selected ids and unique content: dedup did not leave a twin copy
     assert len(set(result.selected_chunk_ids)) == len(result.selected_chunk_ids)
+    selected = [store.chunks[cid].content for cid in result.selected_chunk_ids]
+    assert len(set(selected)) == len(selected)
+    assert sum("JWT" in content for content in selected) <= 1

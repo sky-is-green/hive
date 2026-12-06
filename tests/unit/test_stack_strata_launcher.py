@@ -359,12 +359,14 @@ def test_start_times_out_and_stops_the_process(strata_tree, tmp_path):
     def prober(endpoint: str) -> dict:
         raise RuntimeError("no answer")
 
-    launcher = _launcher(tmp_path, _Spawner(), prober, timeout_s=0.2)
+    spawner = _Spawner()
+    launcher = _launcher(tmp_path, spawner, prober, timeout_s=0.2)
     tier = _tier(strata_tree)
     with pytest.raises(RuntimeError, match="did not become healthy"):
         launcher.start(stack_name="s", role="face", tier=tier,
                        endpoint=tier.endpoint)
     assert not launcher.managed("face")
+    assert spawner.proc.terminated
 
 
 def test_start_uses_the_blocks_timeout(strata_tree, tmp_path):

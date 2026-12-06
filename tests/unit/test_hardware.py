@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sys
 
+import pytest
+
 from harness.hardware import (
     disk_summary,
     gpu_processes,
@@ -29,13 +31,19 @@ def test_disk_summary_reports_free(tmp_path):
 
 
 def test_gpu_processes_is_a_list():
-    assert isinstance(gpu_processes(), list)
+    processes = gpu_processes()
+    assert isinstance(processes, list)
+    for process in processes:
+        assert isinstance(process.get("pid"), int)
+        assert isinstance(process.get("name"), str)
 
 
 def test_linux_amd_devices_have_total_and_free():
     if sys.platform == "win32":
         return
     devices = linux_amd_devices()
+    if not devices:
+        pytest.skip("no AMD devices on this host")
     for device in devices:
         assert device["memory_gb"] and device["memory_gb"] > 0
         assert device["free_gb"] is not None
@@ -69,7 +77,7 @@ def test_the_devices_are_listed_in_the_hip_order():
 
     devices = linux_amd_devices()
     if len(devices) < 2:
-        return  # a single-card box: nothing to order
+        pytest.skip("a single-card host has no HIP ordering to check")
     bdfs = [d.get("bdf") or "" for d in devices]
     assert bdfs == sorted(bdfs)
     assert [d["index"] for d in devices] == list(range(len(devices)))

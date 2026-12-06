@@ -1,4 +1,4 @@
-﻿"""Unit tests for the model-management layer (HARNESS-SPEC M4).
+"""Unit tests for the model-management layer (HARNESS-SPEC M4).
 
 All offline: the llama-server process is a fake spawned-command recorder, the
 health prober is injectable, and the HF download implementation is monkey-
@@ -322,6 +322,9 @@ def test_stream_turn_emits_events_and_stores(client, monkeypatch):
         return FakeSSEResponse(sse_lines)
 
     monkeypatch.setattr("splinter.server.requests.post", fake_upstream)
+    conversation = app.state.harness.splinter_for(
+        "stream-1", None, with_backend=False)
+    conversation.store.add_chunk(0, "CURATED-MARKER-STREAM-1")
     events = []
     with c.stream("POST", "/v1/splinter/stream", json={
         "query": "Say hello.", "conversation_id": "stream-1",
@@ -339,9 +342,10 @@ def test_stream_turn_emits_events_and_stores(client, monkeypatch):
     assert done["tokens_per_sec"] is not None
     # the reply was observed back into the conversation store
     st = c.get("/v1/splinter/state", params={"conversation_id": "stream-1"}).json()
-    assert st["store_chunks"] == 2  # query chunk + streamed reply chunk
+    assert st["store_chunks"] == 3  # seeded chunk + query + streamed reply
     # the upstream request carried the curated context as system message
-    assert "JWT" not in captured["payload"]["messages"][0]["content"] or True
+    assert "CURATED-MARKER-STREAM-1" in (
+        captured["payload"]["messages"][0]["content"])
     assert captured["payload"]["messages"][1]["content"] == "Say hello."
 
 

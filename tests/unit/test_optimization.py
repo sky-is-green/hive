@@ -97,12 +97,12 @@ def routing_db():
 
 
 def test_optimize_routing_replay_finds_interior_optimum(routing_db):
-    best, _, results = optimize_routing_threshold(routing_db)
+    best, best_val, results = optimize_routing_threshold(routing_db)
     values = [v for _, v in results]
     assert len(set(round(v, 6) for v in values)) > 1
     # threshold 2 matches the auditor's own default and minimizes cost -> best
     assert best == 2
-    assert max(values) == max(v for _, v in results)
+    assert best_val == max(values)
 
 
 def test_replay_routing_matches_hand_computation(routing_db):

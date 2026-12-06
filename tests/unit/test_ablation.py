@@ -16,15 +16,26 @@ def _make_hive(config):
     return process_turn
 
 
-def test_all_8_configs_run():
+def test_all_8_configs_run_and_reach_the_factory():
     conv = [{"turns": [{"content": f"q{i}"} for i in range(20)]}]
-    runner = AblationRunner()
-    result = runner.run(conv, _make_hive, key="pes")
+    seen = []
+
+    def factory(config):
+        seen.append(config)
+        return _make_hive(config)
+
+    result = AblationRunner().run(conv, factory, key="pes")
 
     assert set(result.results.keys()) == {c["name"] for c in ABLATION_CONFIGS}
     assert len(result.results) == 8
-    for name, agg in result.results.items():
-        assert agg["pes"] is not None
+    assert [c["name"] for c in seen] == [c["name"] for c in ABLATION_CONFIGS]
+    assert all(result.results[name]["pes"] is not None for name in result.results)
+    assert result.results["full"]["pes"] == 80.0
+    assert result.results["baseline"]["pes"] == 50.0
+    for config in ABLATION_CONFIGS:
+        if config["name"] in ("full", "baseline"):
+            continue
+        assert result.results[config["name"]]["pes"] == 75.0
 
 
 def test_full_is_baseline_and_contributions_negative():
@@ -38,7 +49,7 @@ def test_full_is_baseline_and_contributions_negative():
     for name, delta in result.contributions.items():
         if name == "baseline":
             continue
-        assert delta > 0
+        assert delta == 5.0
     assert result.contributions["baseline"] == 80.0 - 50.0  # all 6 off
 
 

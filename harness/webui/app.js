@@ -2127,7 +2127,8 @@ setInterval(() => {
   if (state.page === "risk") loadRisk();
 }, 10000);
 
-const pageNames = ["overview","chat","roles","bench","routing","judge","risk","activity","engines","providers","lifecycle","training","models"];
+const pageNames = Array.from(document.querySelectorAll("#nav [data-page]"),
+  button => button.dataset.page);
 const start = location.hash.slice(1) || "overview";
 show(pageNames.includes(start) ? start : "overview");
 window.addEventListener("hashchange", () => {

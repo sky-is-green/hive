@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
+from fractions import Fraction
 from typing import Optional
 
 
@@ -81,6 +82,22 @@ def _math_equal(candidate: str, expect: str) -> bool:
         return abs(float(left) - float(right)) <= 1e-6 * max(1.0, abs(float(right)))
     except ValueError:
         pass
+    # Simple LaTeX fractions must not require sympy: rac{a}{b} -> a/b.
+    def _fraction(value: str):
+        text = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}",
+                      r"(\1)/(\2)", value)
+        text = text.replace("(", "").replace(")", "").strip()
+        match = re.fullmatch(r"(-?\d+)/(-?\d+)", text)
+        if not match:
+            return None
+        try:
+            return Fraction(int(match.group(1)), int(match.group(2)))
+        except (ValueError, ZeroDivisionError):
+            return None
+
+    left_fraction, right_fraction = _fraction(left), _fraction(right)
+    if left_fraction is not None and right_fraction is not None:
+        return left_fraction == right_fraction
     try:  # optional sympy fallback: 1/2, (x+1), a^2 ...
         import sympy
 

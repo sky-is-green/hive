@@ -110,3 +110,17 @@ def test_read_and_list_mark_the_user_tree(client):
     listed = c.get("/v1/agent-presets/list").json()["presets"]
     mine = next(p for p in listed if p["id"] == "mine")
     assert mine["trust"] == "user"
+
+
+@pytest.mark.parametrize("route,body", [
+    ("/v1/agent-presets/copy", {"from": "../escape", "agentPreset": "ok"}),
+    ("/v1/agent-presets/copy", {"from": "ok", "agentPreset": "../escape"}),
+    ("/v1/agent-presets/remove", {"agentPreset": "../escape"}),
+    ("/v1/agent-presets/read", {"agentPreset": "../escape"}),
+])
+def test_mutating_routes_reject_traversal_ids(client, route, body):
+    c, root = client
+    marker = root.parent / "escape"
+    result = c.post(route, json=body)
+    assert result.status_code in (404, 422), result.text
+    assert not marker.exists()

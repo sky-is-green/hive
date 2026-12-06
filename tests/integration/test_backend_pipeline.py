@@ -109,11 +109,11 @@ def test_100_turn_pipeline_pes_stays_healthy():
         reply = backend.generate(assembled.content, "query")
         assert reply
 
+        assert "JWT" in assembled.content
         if turn % 5 == 0:
-            utilization = assembled.token_count / max(assembled.budget, 1)
             pes = scorer.compute(
-                retrieval_precision=85,
-                routing_accuracy=90,
+                retrieval_precision=100.0 if "JWT" in assembled.content else 0.0,
+                routing_accuracy=100.0 if assembled.routing_decision.route_to else 0.0,
                 avg_latency_ms=30,
                 actual_tps=35,
                 baseline_tps=30,
@@ -123,8 +123,7 @@ def test_100_turn_pipeline_pes_stays_healthy():
             pes_history.append(pes)
 
     assert len(pes_history) == 20
-    assert all(pes >= 70 for pes in pes_history)  # healthy through 100 turns
-    assert min(pes_history) >= 70
+    assert min(pes_history) >= 70  # actual assembly stayed relevant
 
 
 def test_lmstudio_prefix_caching_end_to_end():

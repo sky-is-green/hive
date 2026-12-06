@@ -25,7 +25,8 @@ def client(tmp_path):
 
 def test_provider_config_returns_a_revision(client):
     body = client.get("/v1/provider/config").json()
-    assert body["revision"], "the GET must expose the revision token"
+    assert isinstance(body["revision"], str), "the GET must expose a revision token"
+    assert len(body["revision"]) >= 8
 
 
 def test_provider_config_rejects_a_stale_revision(client):

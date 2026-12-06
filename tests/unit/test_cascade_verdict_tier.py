@@ -97,16 +97,15 @@ def test_the_threshold_decides_keeps(server):
     assert v2.judge("q", "a")["accept"] is True
 
 
-def test_the_runner_offers_the_verdict_tier():
-    """The CLI carries the two knobs the tier needs."""
-    from experiments.cascade import run_cascade
-    import argparse
+def test_the_runner_parses_the_verdict_tier_flags():
+    """The real parser accepts the URL and threshold, with safe defaults."""
+    from experiments.cascade.run_cascade import build_parser
 
-    parser = argparse.ArgumentParser()
-    # the runner's own parser is built inside main(); check the flags are
-    # accepted by parsing the same source's add_argument calls
-    src = Path(run_cascade.__file__).read_text(encoding="utf-8")
-    assert "--verdict-url" in src
-    assert "--verdict-threshold" in src
-    assert "verdict_client" in src
-    assert "head_verdict" in src
+    parser = build_parser()
+    default = parser.parse_args([])
+    assert default.verdict_url == ""
+    assert default.verdict_threshold == 0.5
+    chosen = parser.parse_args([
+        "--verdict-url", "http://127.0.0.1:9", "--verdict-threshold", "0.7"])
+    assert chosen.verdict_url == "http://127.0.0.1:9"
+    assert chosen.verdict_threshold == 0.7

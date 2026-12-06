@@ -958,6 +958,7 @@ def main(argv: list[str] | None = None) -> int:
         },
         "run_dir": str(run_dir.resolve()),
         "generated_at": datetime.now().astimezone().isoformat(),
+        "confidence": args.confidence,
         "ground_truth_db": str(db_path.resolve()),
         "event_logs": str(log_dir.resolve()),
         "aggregate": _aggregate(records),

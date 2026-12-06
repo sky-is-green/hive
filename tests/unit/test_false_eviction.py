@@ -97,14 +97,19 @@ def test_refresh_protects_needed_chunks_from_false_eviction():
         assert f"FACT_{i}" in _assemble(store, f"FACT_{i}")
 
 
-def test_false_eviction_requires_ground_truth_need():
+def test_evicted_chunks_are_absent_until_a_query_needs_them():
     store = ContextStore(max_chunks=3, embed_fn=_distinct_embed(_fact_chunks(6)))
     for i, content in enumerate(_fact_chunks(6)):
         store.add_chunk(i + 1, content)
 
-    # chunks 0..2 are evicted but never asked about: zero false evictions
+    # chunks 0..2 are evicted; queries for the remaining facts succeed.
     assert set(store.turn_index) == {4, 5, 6}
     for i in range(3):
         assert f"FACT_{i}" not in store.all_contents()
     for i in range(3, 6):
         assert f"FACT_{i}" in _assemble(store, f"FACT_{i}")
+    # Asking for an evicted fact is a real miss; asking only for live facts is
+    # not. This is the ground-truth-need distinction the measure depends on.
+    assert "FACT_0" not in _assemble(store, "FACT_0")
+    assert all(f"FACT_{i}" in _assemble(store, f"FACT_{i}")
+               for i in range(3, 6))

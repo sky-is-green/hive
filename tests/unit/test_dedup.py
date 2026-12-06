@@ -54,3 +54,22 @@ def test_density_formula_prefers_information():
     lo = _chunk("lo", "JWT", turn=1)
     hi = _chunk("hi", "JWT token schema index endpoint", turn=2)
     assert dedup._info_density(hi.content) > dedup._info_density(lo.content)
+
+def _at(cosine):
+    return np.array([1.0, 0.0]), np.array([cosine, np.sqrt(1 - cosine ** 2)])
+
+
+def test_threshold_boundary_keeps_just_below_and_merges_just_above():
+    a = _chunk("a", "JWT token schema", turn=1)
+    b = _chunk("b", "JWT token schema longer copy", turn=2)
+    c = _chunk("c", "JWT token schema longer copy again", turn=3)
+    v0, v_below = _at(0.919)
+    _, v_above = _at(0.921)
+
+    below, _ = ContextDeduplicator().deduplicate(
+        [a, b], {"a": v0, "b": v_below})
+    above, _ = ContextDeduplicator().deduplicate(
+        [a, c], {"a": v0, "c": v_above})
+
+    assert len(below) == 2
+    assert len(above) == 1

@@ -1,4 +1,4 @@
-﻿"""Unit tests for the harness FastAPI sidecar (HARNESS-SPEC Â§3.3).
+"""Unit tests for the harness FastAPI sidecar (HARNESS-SPEC Â§3.3).
 
 All offline: fake drone + mock transport backend, tmp cwd / runs root, so no
 LM Studio or encoder download is needed. Exercises every M1 endpoint.

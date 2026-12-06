@@ -51,13 +51,15 @@ def _tier(role, **over):
 
 @pytest.mark.parametrize("name", ["peer-2tier", "peer-3tier", "prism-125b", "prism-125b-lowvram", "prism-35b", "strata-125b"])
 def test_authored_stacks_validate(name):
-    """Both default stacks are on disk, parse, and pass shape validation."""
+    """Each authored stack is on disk, parses, and passes shape validation."""
     assert (STACKS / f"{name}.json").is_file(), f"stacks/{name}.json is missing"
 
     stack = load_stack(name)
     assert stack.name == name
     assert stack.version == STACK_VERSION
-    assert stack.roles == list(stack.roles) and stack.tiers
+    assert stack.tiers
+    assert [tier.role for tier in stack.tiers] == list(stack.roles)
+    assert len(set(stack.roles)) == len(stack.roles)
     assert stack.routing == DEFAULT_ROUTING
     assert validate_shape(stack) == []
 

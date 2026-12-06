@@ -16,17 +16,20 @@ from fastapi.testclient import TestClient
 
 from harness.app import create_app
 from harness import controls
+from tests.support import install_fake_drone
 
 
 @pytest.fixture()
 def app(tmp_path):
-    return create_app(
+    app = create_app(
         providers_file=tmp_path / "providers.local.json",
         engines_file=tmp_path / "engines.local.json",
         runs_root=tmp_path / "runs",
         log_dir=str(tmp_path / "logs"),
         state_dir=str(tmp_path / "state"),
     )
+    install_fake_drone(app)
+    return app
 
 
 @pytest.fixture()

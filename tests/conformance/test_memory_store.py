@@ -7,6 +7,7 @@ comb, drift, dedup and assembly remain Python.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
 import os
@@ -19,6 +20,10 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 SPLINTER = REPO / "splinter" / "splinter"
 DEFAULT_MEMORY = REPO / "rust" / "target" / "debug" / "hive-memory"
+
+needs_sentence_transformers = pytest.mark.skipif(
+    importlib.util.find_spec("sentence_transformers") is None,
+    reason="sentence-transformers is not installed")
 
 
 def _binary(name: str) -> Path:
@@ -72,6 +77,7 @@ def test_store_add_dedup_and_eviction_match_python(tmp_path):
     assert _normalize_store(rust_store) == _normalize_store(python_store.to_dict())
 
 
+@needs_sentence_transformers
 def test_decay_retrieval_matches_python(tmp_path):
     if str(SPLINTER) not in sys.path:
         sys.path.insert(0, str(SPLINTER))
@@ -157,6 +163,7 @@ def _fixture_chunks():
     return list(store.chunks.values())
 
 
+@needs_sentence_transformers
 def test_deduplication_matches_python(tmp_path):
     from membrane.dedup import ContextDeduplicator
     from sieve.ultra_small import UltraSmallDrone
@@ -210,6 +217,7 @@ def test_deduplication_matches_python(tmp_path):
     }
 
 
+@needs_sentence_transformers
 def test_topic_drift_matches_python(tmp_path):
     from membrane.drift import TopicDriftDetector
     from sieve.ultra_small import UltraSmallDrone
@@ -250,6 +258,7 @@ def test_topic_drift_matches_python(tmp_path):
     assert math.isclose(payload["drift_score"], expected.drift_score, rel_tol=1e-5)
 
 
+@needs_sentence_transformers
 def test_remembrance_pass_matches_python(tmp_path):
     if str(SPLINTER) not in sys.path:
         sys.path.insert(0, str(SPLINTER))
@@ -314,6 +323,7 @@ def test_remembrance_pass_matches_python(tmp_path):
             assert math.isclose(rust["new_decay"], python.new_decay)
 
 
+@needs_sentence_transformers
 def test_context_assembly_matches_python(tmp_path):
     if str(SPLINTER) not in sys.path:
         sys.path.insert(0, str(SPLINTER))
@@ -467,6 +477,7 @@ def test_hygiene_matches_python():
             )
 
 
+@needs_sentence_transformers
 def test_long_conversation_replay_matches_python(tmp_path):
     """Replay real fixture turns through Python and native assembly."""
     if str(SPLINTER) not in sys.path:

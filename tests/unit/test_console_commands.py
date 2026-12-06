@@ -59,13 +59,13 @@ def test_local_shell_command_is_platform_aware(monkeypatch):
     assert argv[1] in ("-c", "/c")
 
     monkeypatch.setattr(os, "name", "nt")
-    try:
-        win = local_shell_command("echo hello-sandbox")
-    except OSError:
-        win = None          # no cmd.exe on this box - also a valid outcome
-    if win is not None:
-        assert win[1] == "/c"
-        assert win[-1] == "echo hello-sandbox"
+    monkeypatch.setattr(
+        "shutil.which",
+        lambda name: "C:\\Windows\\System32\\cmd.exe"
+        if name in ("cmd", "cmd.exe") else None)
+    win = local_shell_command("echo hello-sandbox")
+    assert win == ["C:\\Windows\\System32\\cmd.exe", "/c",
+                   "echo hello-sandbox"]
 
 
 def test_sandbox_command_needs_an_argument(client):

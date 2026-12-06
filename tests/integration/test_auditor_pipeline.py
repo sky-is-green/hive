@@ -85,23 +85,32 @@ def test_auditor_to_ground_truth_roundtrip():
         budget=AdaptiveBudget(), max_context=8192,
     )
 
+    # The auditor maps chunk ids, not just the selected set; use two real
+    # store chunks so one can be used and one unused.
+    ids = [chunk.id for chunk in store.all_chunks()[:2]]
+    assert len(ids) == 2
+    used = [ids[0]]
     auditor = Auditor(
         generate_fn=lambda p: json.dumps(
-            {"sufficient": True, "used_pieces": [], "missing": [], "score": 4}
+            {"sufficient": True, "used_pieces": used, "missing": [], "score": 4}
         )
     )
     label = auditor.evaluate_turn(
         TurnRecord(
             turn=1, assembled_context=assembled.content, user_query="q",
-            llm_response="r", chunk_ids=assembled.selected_chunk_ids,
+            llm_response="r", chunk_ids=ids,
         )
     )
     assert label.context_sufficient is True
+    assert label.chunk_labels[ids[0]] is True
+    assert all(label.chunk_labels[cid] is False for cid in ids[1:])
 
     db = GroundTruthDB()
-    for cid in assembled.selected_chunk_ids:
-        # auditor says every selected chunk was relevant
-        db.record_auditor_label(1, cid, True, bool(label.chunk_labels.get(cid, True)))
-    assert 0.0 <= db.retrieval_precision() <= 100.0
-    assert db.label_count() == len(assembled.selected_chunk_ids)
+    for cid in ids:
+        db.record_auditor_label(
+            1, cid, bool(label.chunk_labels[cid]), cid == ids[0])
+    assert db.retrieval_precision() == 100.0
+    assert db.retrieval_recall() == 100.0
+    assert db.false_eviction_rate() == 0.0
+    assert db.label_count() == len(ids)
     db.close()

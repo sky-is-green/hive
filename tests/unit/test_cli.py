@@ -164,9 +164,10 @@ def test_models_list_remove_and_import(tmp_path, capsys):
     models.mkdir()
     (models / "a.gguf").write_bytes(b"")
     assert cli.main(["models", "list", "--models-dir", str(models), "--json"]) == 0
-    rows = json.loads(capsys.readouterr().out)
+    out = capsys.readouterr().out
+    rows = json.loads(out)
     assert [row["name"] for row in rows] == ["a"]
-    assert "list_local:" not in capsys.readouterr().out
+    assert "list_local:" not in out
 
     assert cli.main(["models", "remove", "a.gguf",
                      "--models-dir", str(models)]) == 2

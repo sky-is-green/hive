@@ -3,12 +3,20 @@
 from cortex.config import SplinterConfig
 
 
-def test_defaults_roundtrip(tmp_path):
+def test_non_default_roundtrip(tmp_path):
     c = SplinterConfig()
+    c.max_context = 16384
+    c.stale_threshold = 42
+    c.sampling = {"temperature": 0.25, "top_p": 0.9}
+    c.budget_ranges = {"ultra_small": (100, 500)}
     path = tmp_path / "splinter.json"
     c.save(path)
     loaded = SplinterConfig.load(path)
     assert loaded == c
+    assert loaded.max_context == 16384
+    assert loaded.stale_threshold == 42
+    assert loaded.sampling["temperature"] == 0.25
+    assert loaded.budget_ranges["ultra_small"] == (100, 500)
 
 
 def test_from_dict_ignores_unknown_keys():
