@@ -680,12 +680,14 @@ def cmd_models_residency(args: argparse.Namespace) -> int:
         return 0
     rows = payload.get("instances") or []
     termui.header("residency")
-    _table(["KEY", "MODEL", "PIN", "IDLE", "SIZE", "ACTIVE"],
+    _table(["KEY", "MODEL", "PIN", "OWNER", "IDLE", "SIZE", "ACTIVE", "HEALTH"],
            [[row.get("key"), row.get("model"),
              "yes" if row.get("pinned") else "",
+             row.get("owner", ""),
              f"{row.get('idle_s', 0):.0f}s",
              f"{row.get('size_gb', 0):.1f}G",
-             row.get("active_requests", 0)] for row in rows])
+             row.get("active_requests", 0),
+             "ok" if row.get("healthy", True) else "failed"] for row in rows])
     aliases = payload.get("aliases") or []
     if aliases:
         print()

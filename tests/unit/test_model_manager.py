@@ -1320,6 +1320,7 @@ def test_residency_pin_alias_and_evict_endpoints(client):
     assert pinned["pinned"] is True
     rows = c.get("/v1/residency").json()
     assert {row["key"] for row in rows["instances"]} == {"a", "b"}
+    assert {row["owner"] for row in rows["instances"]} == {"manual"}
     assert next(row for row in rows["instances"] if row["key"] == "a")["pinned"]
 
     alias = c.post("/v1/aliases", json={

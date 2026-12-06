@@ -529,6 +529,7 @@ let providersPanel = null;
 let lifecyclePanel = null;
 let trainingPanel = null;
 let libraryPanel = null;
+let servingPanel = null;
 let runsPanel = null;
 let presetsPanel = null;
 let settingsPanel = null;
@@ -620,6 +621,12 @@ async function mountLibraryPanel() {
   if (!window.HiveLibraryPanel || !$("#library-panel")) return;
   if (!libraryPanel) libraryPanel = window.HiveLibraryPanel.mount($("#library-panel"));
   await libraryPanel.refresh();
+}
+
+async function mountServingPanel() {
+  if (!window.HiveServingPanel || !$("#serving-panel")) return;
+  if (!servingPanel) servingPanel = window.HiveServingPanel.mount($("#serving-panel"));
+  await servingPanel.refresh();
 }
 
 async function loadRoles() {
@@ -2001,7 +2008,8 @@ async function refresh() {
     if (state.page === "runs") await mountRunsPanel();
     if (state.page === "presets") await mountPresetsPanel();
     if (state.page === "settings") await mountSettingsPanel();
-    if (state.page === "models") await mountLibraryPanel();
+    if (state.page === "models") await Promise.all([
+      mountLibraryPanel(), mountServingPanel()]);
     if (state.page === "routing") await loadRouting();
     if (state.page === "judge") await loadJudge();
     if (state.page === "bench") await loadBench();

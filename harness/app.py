@@ -4092,8 +4092,11 @@ def create_app(
     def residency():
         """Live instances with pin/idle/size facts, plus the alias map."""
         try:
-            return {"instances": models_manager.residency(),
-                    "aliases": alias_store.list()}
+            rows = models_manager.residency()
+            stack_keys = set(_stack_instance_keys())
+            for row in rows:
+                row["owner"] = "stack" if row.get("key") in stack_keys else "manual"
+            return {"instances": rows, "aliases": alias_store.list()}
         except AliasError as exc:
             raise HTTPException(422, str(exc)) from exc
 

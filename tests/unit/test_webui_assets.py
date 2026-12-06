@@ -56,6 +56,16 @@ def test_the_suggestions_inbox_is_removed():
         ROOT / "dev_server.py").read_text(encoding="utf-8")
 
 
+def test_models_page_mounts_the_library_and_serving_panels():
+    html = _html()
+    assert 'id="library-panel"' in html
+    assert 'id="serving-panel"' in html
+    assert "/serving_panel.js" in html
+    app = (ROOT / "app.js").read_text(encoding="utf-8")
+    assert "async function mountServingPanel()" in app
+    assert "mountServingPanel()" in app
+
+
 @pytest.mark.skipif(NODE is None, reason="node not installed")
 @pytest.mark.parametrize("path", sorted(ROOT.glob("*.js")), ids=lambda p: p.name)
 def test_shell_javascript_is_syntactically_valid(path: Path):
