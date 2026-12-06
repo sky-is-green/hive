@@ -29,7 +29,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import requests
 
@@ -1247,13 +1247,18 @@ class ServerInstance:
     last_used: float = field(default_factory=time.time)
     active_requests: int = 0
     size_gb: float = 0.0
+    unhealthy_until: float = 0.0
+    last_error: str = ""
+    failure_count: int = 0
     proc: object = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict:
+        now = time.time()
+        healthy = self.unhealthy_until <= now
         return {
             "key": self.key,
             "running": True,
-            "healthy": True,
+            "healthy": healthy,
             "port": self.port,
             "base_url": f"http://127.0.0.1:{self.port}",
             "model": self.model,
@@ -1265,9 +1270,12 @@ class ServerInstance:
             "embedding": self.embedding,
             "pinned": self.pinned,
             "last_used": self.last_used,
-            "idle_s": round(max(0.0, time.time() - self.last_used), 1),
+            "idle_s": round(max(0.0, now - self.last_used), 1),
             "active_requests": self.active_requests,
             "size_gb": self.size_gb,
+            "last_error": self.last_error,
+            "failure_count": self.failure_count,
+            "unhealthy_for_s": round(max(0.0, self.unhealthy_until - now), 1),
         }
 
 
@@ -1313,6 +1321,7 @@ class LlamaServerManager:
         hardware_probe: Optional[Callable[[], dict]] = None,
         memory_guard: Optional[bool] = None,
         explicit_binary: bool = False,
+        failure_cooldown_s: float = 30.0,
     ) -> None:
         self.binary = Path(binary) if binary else _default_binary()
         # An explicit CLI/env choice must not be replaced by a per-backend
@@ -1320,6 +1329,9 @@ class LlamaServerManager:
         self.explicit_binary = explicit_binary or bool(
             os.environ.get("HARNESS_LLAMA_SERVER", "").strip()
         )
+        # A target that just failed an upstream call is skipped for this long;
+        # route() falls back to it again after the cooldown.
+        self.failure_cooldown_s = max(0.0, float(failure_cooldown_s))
         # Persisted override from previous directory selection
         persisted: Optional[Path] = None
         try:
@@ -1576,7 +1588,10 @@ class LlamaServerManager:
                 inst_dict["healthy"] = False
                 continue
             probe = self._probe_instance(inst)
-            inst_dict["healthy"] = bool(probe)
+            # serving health is process health AND the upstream-failure
+            # cooldown; a live process whose last request failed is not a
+            # healthy alias target yet.
+            inst_dict["healthy"] = bool(probe) and bool(inst_dict["healthy"])
             if probe and probe is not True:
                 inst_dict["model"] = probe
         primary = instances[0] if instances else None
@@ -1643,6 +1658,30 @@ class LlamaServerManager:
                 inst.active_requests = max(0, inst.active_requests - 1)
                 inst.last_used = time.time()
 
+    def mark_unhealthy(self, key: str, reason: str, *,
+                       cooldown_s: Optional[float] = None) -> Optional[dict]:
+        """Park one target after an upstream failure; route skips it briefly."""
+        with self._lock:
+            self._prune_dead()
+            inst = self._instances.get(str(key))
+            if inst is None:
+                return None
+            cooldown = self.failure_cooldown_s if cooldown_s is None else cooldown_s
+            inst.unhealthy_until = time.time() + max(0.0, float(cooldown))
+            inst.last_error = str(reason)[:500]
+            inst.failure_count += 1
+            return inst.to_dict()
+
+    def mark_healthy(self, key: str) -> Optional[dict]:
+        """Clear the failure cooldown after a successful upstream call."""
+        with self._lock:
+            inst = self._instances.get(str(key))
+            if inst is None:
+                return None
+            inst.unhealthy_until = 0.0
+            inst.last_error = ""
+            return inst.to_dict()
+
     def _match_instance(self, name: str) -> Optional[ServerInstance]:
         wanted = str(name or "").strip()
         if not wanted:
@@ -1654,33 +1693,52 @@ class LlamaServerManager:
                 return inst
         return None
 
+    def _alias_for(self, name: str, aliases) -> Optional[Any]:
+        if aliases is None:
+            return None
+        try:
+            return aliases.get(name)
+        except Exception:  # noqa: BLE001 - an HF id is not an alias name
+            return None
+
+    def route_candidates(self, name: str, *, aliases=None) -> list[dict]:
+        """Every loaded target for ``name``, healthy ones first.
+
+        Alias targets keep their declared order within each health group, so a
+        request tries the primary first until it fails, then the next target.
+        """
+        alias = self._alias_for(name, aliases)
+        targets = list(alias.targets) if alias else [str(name or "")]
+        with self._lock:
+            self._prune_dead()
+            rows: list[dict] = []
+            seen: set[str] = set()
+            for target in targets:
+                inst = self._match_instance(target)
+                if inst is None or inst.key in seen:
+                    continue
+                seen.add(inst.key)
+                row = inst.to_dict()
+                row["target"] = target
+                row["alias"] = alias.name if alias else None
+                rows.append(row)
+        if not rows and alias:
+            raise RuntimeError(
+                f"alias {alias.name!r} has no loaded target "
+                f"(tried {', '.join(targets)}); load one first")
+        rows.sort(key=lambda row: 0 if row.get("healthy") else 1)
+        return rows
+
     def route(self, name: str, *, aliases=None) -> Optional[dict]:
         """Resolve ``name`` to one loaded instance (or None for a plain miss).
 
         An alias name must have at least one loaded target; a missing alias
         target is a hard error rather than a silent fallback to another model.
+        Healthy targets are preferred, but an all-unhealthy alias still returns
+        its primary so the next request can retry it.
         """
-        alias = None
-        if aliases is not None:
-            try:
-                alias = aliases.get(name)
-            except Exception:  # noqa: BLE001 - an HF id is not an alias name
-                alias = None
-        targets = list(alias.targets) if alias else [str(name or "")]
-        with self._lock:
-            self._prune_dead()
-            for target in targets:
-                inst = self._match_instance(target)
-                if inst is not None:
-                    row = inst.to_dict()
-                    row["target"] = target
-                    row["alias"] = alias.name if alias else None
-                    return row
-        if alias:
-            raise RuntimeError(
-                f"alias {alias.name!r} has no loaded target "
-                f"(tried {', '.join(targets)}); load one first")
-        return None
+        rows = self.route_candidates(name, aliases=aliases)
+        return rows[0] if rows else None
 
     def residency(self) -> list[dict]:
         """Live instances with pin/idle/size facts, least-recent first."""

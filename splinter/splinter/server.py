@@ -167,6 +167,29 @@ def _response_object(reply: str, model: str, usage: Optional[dict]) -> dict:
     }
 
 
+def _should_failover(exc: Exception) -> bool:
+    """A transient/upstream failure may try the alias's next target.
+
+    A 4xx means the request itself is wrong and every target will reject it;
+    only connection/timeout failures and 5xx/429 exhaust a target's health.
+    """
+    if isinstance(exc, requests.HTTPError):
+        response = getattr(exc, "response", None)
+        status = int(getattr(response, "status_code", 0) or 0)
+        return status >= 500 or status == 429
+    return isinstance(exc, requests.RequestException)
+
+
+def _log_alias_failover(requested: str, failed: dict, nxt: dict,
+                        exc: Exception) -> None:
+    """One operator line when an alias moves to its next target."""
+    if not failed.get("alias"):
+        return
+    reason = f"{type(exc).__name__}: {exc}"
+    print(f"[alias] {requested} -> {nxt.get('model') or nxt.get('key')}: "
+          f"{reason}", file=sys.stderr, flush=True)
+
+
 # ---------------------------------------------------------------------------
 # Conversation registry (the sidecar's _State, minus host-app machinery)
 # ---------------------------------------------------------------------------
@@ -826,18 +849,24 @@ def create_app(
         cid = _openai_conversation_key(payload, request)
         manager = getattr(st, "models", None)
         aliases = getattr(st, "aliases", None)
-        route = None
-        requested = payload.get("model") or ""
+        requested = str(payload.get("model") or "")
+        routes: list[dict] = []
         if manager is not None and requested:
             try:
-                route = manager.route(str(requested), aliases=aliases)
+                routes = manager.route_candidates(requested, aliases=aliases)
             except RuntimeError as exc:
                 raise HTTPException(503, str(exc)) from exc
-        if route is not None:
-            base_url = str(route["base_url"]).rstrip("/")
-            headers = {"Authorization": "Bearer lm-studio"}
-            upstream_model = str(route["model"])
-            model_key = str(route["key"])
+        candidates: list[dict] = []
+        if routes:
+            for route in routes:
+                candidates.append({
+                    "base_url": str(route["base_url"]).rstrip("/"),
+                    "headers": {"Authorization": "Bearer lm-studio"},
+                    "model": str(route["model"]),
+                    "key": str(route["key"]),
+                    "alias": route.get("alias"),
+                    "target": route.get("target"),
+                })
         else:
             try:
                 provider = st.registry.resolve(None)
@@ -845,11 +874,20 @@ def create_app(
                 raise HTTPException(
                     502, "no provider configured; configure one via "
                          "/v1/provider/config or providers.local.json")
-            base_url = provider.base_url.rstrip("/")
-            headers = {"Authorization": f"Bearer {provider.api_key or 'lm-studio'}",
-                       **provider.extra_headers}
-            upstream_model = provider.model or payload.get("model") or "local"
-            model_key = ""
+            candidates.append({
+                "base_url": provider.base_url.rstrip("/"),
+                "headers": {"Authorization": f"Bearer {provider.api_key or 'lm-studio'}",
+                            **provider.extra_headers},
+                "model": provider.model or payload.get("model") or "local",
+                "key": "",
+                "alias": None,
+                "target": None,
+            })
+        first = candidates[0]
+        base_url = first["base_url"]
+        headers = first["headers"]
+        upstream_model = first["model"]
+        model_key = first["key"]
         splinter = st.splinter_for(cid, payload.get("config"), with_backend=False)
         # Budget guard / forward window: Unsloth Studio proxies its ENTIRE
         # thread history, which can exceed the upstream context (observed:
@@ -923,70 +961,120 @@ def create_app(
 
         return {"base_url": base_url, "headers": headers,
                 "upstream": upstream, "stream": stream, "observe": observe,
-                "model_key": model_key}
+                "model_key": model_key, "candidates": candidates,
+                "requested_model": requested}
 
     def _openai_chat_once(ctx: dict) -> dict:
-        """One non-stream upstream call; the reply is observed on the way out."""
+        """One non-stream upstream call; fail over before any reply is seen."""
         manager = getattr(st, "models", None)
-        key = ctx.get("model_key") or ""
-        if manager is not None and key:
-            manager.begin_request(key)
-        try:
-            resp = requests.post(
-                f"{ctx['base_url']}/v1/chat/completions", json=ctx["upstream"],
-                headers=ctx["headers"], timeout=600,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            try:
-                ctx["observe"](data["choices"][0]["message"]["content"] or "")
-            except (KeyError, IndexError):
-                pass
-            return data
-        finally:
+        candidates = ctx.get("candidates") or [{
+            "base_url": ctx["base_url"], "headers": ctx["headers"],
+            "model": ctx["upstream"].get("model"),
+            "key": ctx.get("model_key") or "", "alias": None,
+        }]
+        last_exc: Optional[Exception] = None
+        for index, candidate in enumerate(candidates):
+            key = str(candidate.get("key") or "")
             if manager is not None and key:
-                manager.end_request(key)
+                manager.begin_request(key)
+            try:
+                body = {**ctx["upstream"], "model": candidate["model"]}
+                resp = requests.post(
+                    f"{candidate['base_url']}/v1/chat/completions", json=body,
+                    headers=candidate["headers"], timeout=600,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                if manager is not None and key:
+                    manager.mark_healthy(key)
+                try:
+                    ctx["observe"](data["choices"][0]["message"]["content"] or "")
+                except (KeyError, IndexError):
+                    pass
+                return data
+            except Exception as exc:  # noqa: BLE001 - classified below
+                last_exc = exc
+                if not _should_failover(exc):
+                    raise
+                if manager is not None and key:
+                    manager.mark_unhealthy(key, f"upstream: {exc}")
+                if index + 1 >= len(candidates):
+                    break
+                _log_alias_failover(
+                    ctx.get("requested_model") or "", candidate,
+                    candidates[index + 1], exc,
+                )
+            finally:
+                if manager is not None and key:
+                    manager.end_request(key)
+        raise HTTPException(
+            502, f"all upstream targets failed: {last_exc}") from last_exc
 
     def _openai_chat_chunks(ctx: dict):
         """Yield ("chunk", parsed) per upstream SSE frame and ("done", None)
-        on [DONE]; ("error", exc) if the upstream call fails. The accumulated
-        reply is observed once the stream ends - the same contract the chat
-        endpoint always had, now shared with the Responses shim."""
-        parts: list[str] = []
+        on [DONE]; ("error", exc) if every target fails. The accumulated reply
+        is observed once the stream ends. A failure before the first frame may
+        fail over to the next alias target; once a frame reached the client the
+        stream cannot be replayed."""
         manager = getattr(st, "models", None)
-        key = ctx.get("model_key") or ""
-        if manager is not None and key:
-            manager.begin_request(key)
-        try:
-            resp = requests.post(
-                f"{ctx['base_url']}/v1/chat/completions", json=ctx["upstream"],
-                headers=ctx["headers"], stream=True, timeout=600,
-            )
-            resp.raise_for_status()
-            for raw in resp.iter_lines(decode_unicode=True):
-                if not raw:
-                    continue
-                line = raw[6:].strip() if raw.startswith("data:") else raw.strip()
-                if not line:
-                    continue
-                if line == "[DONE]":
-                    yield "done", None
-                    break
-                try:
-                    chunk = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                for choice in chunk.get("choices") or []:
-                    delta = choice.get("delta") or {}
-                    if delta.get("content"):
-                        parts.append(delta["content"])
-                yield "chunk", chunk
-        except Exception as exc:  # noqa: BLE001 - surfaced as an SSE error event
-            yield "error", exc
-        finally:
+        candidates = ctx.get("candidates") or [{
+            "base_url": ctx["base_url"], "headers": ctx["headers"],
+            "model": ctx["upstream"].get("model"),
+            "key": ctx.get("model_key") or "", "alias": None,
+        }]
+        for index, candidate in enumerate(candidates):
+            key = str(candidate.get("key") or "")
             if manager is not None and key:
-                manager.end_request(key)
-        ctx["observe"]("".join(parts))
+                manager.begin_request(key)
+            parts: list[str] = []
+            started = False
+            try:
+                resp = requests.post(
+                    f"{candidate['base_url']}/v1/chat/completions",
+                    json={**ctx["upstream"], "model": candidate["model"]},
+                    headers=candidate["headers"], stream=True, timeout=600,
+                )
+                resp.raise_for_status()
+                for raw in resp.iter_lines(decode_unicode=True):
+                    if not raw:
+                        continue
+                    line = raw[6:].strip() if raw.startswith("data:") else raw.strip()
+                    if not line:
+                        continue
+                    if line == "[DONE]":
+                        started = True
+                        yield "done", None
+                        break
+                    try:
+                        chunk = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    for choice in chunk.get("choices") or []:
+                        delta = choice.get("delta") or {}
+                        if delta.get("content"):
+                            parts.append(delta["content"])
+                    started = True
+                    yield "chunk", chunk
+                if manager is not None and key:
+                    manager.mark_healthy(key)
+                ctx["observe"]("".join(parts))
+                return
+            except Exception as exc:  # noqa: BLE001 - surfaced as an SSE error
+                if started or not _should_failover(exc):
+                    yield "error", exc
+                    return
+                if manager is not None and key:
+                    manager.mark_unhealthy(key, f"upstream: {exc}")
+                if index + 1 >= len(candidates):
+                    yield "error", exc
+                    return
+                _log_alias_failover(
+                    ctx.get("requested_model") or "", candidate,
+                    candidates[index + 1], exc,
+                )
+            finally:
+                if manager is not None and key:
+                    manager.end_request(key)
 
     @app.post("/v1/openai/chat/completions")
     async def openai_chat_completions(request: Request):

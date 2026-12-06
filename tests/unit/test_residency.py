@@ -118,3 +118,28 @@ def test_active_requests_are_not_evicted(tmp_path):
     mgr.end_request("c")
     assert "c" in [row["key"] for row in
                    mgr.evict(100.0, dry_run=True)["evicted"]]
+
+
+def test_route_prefers_a_healthy_alias_target(tmp_path):
+    mgr = _manager(tmp_path)
+    aliases = AliasStore(tmp_path / "serve" / "aliases.json")
+    aliases.set("pair", ["a", "b"])
+    aliases.set("cold", ["missing"])
+
+    assert [row["key"] for row in
+            mgr.route_candidates("pair", aliases=aliases)] == ["a", "b"]
+    assert mgr.route("pair", aliases=aliases)["key"] == "a"
+
+    mgr.mark_unhealthy("a", "upstream: 503 Service Unavailable")
+    rows = mgr.route_candidates("pair", aliases=aliases)
+    assert [row["key"] for row in rows] == ["b", "a"]
+    assert rows[1]["healthy"] is False
+    assert rows[1]["failure_count"] == 1
+    assert "503" in rows[1]["last_error"]
+    assert mgr.route("pair", aliases=aliases)["key"] == "b"
+
+    mgr.mark_healthy("a")
+    assert mgr.route("pair", aliases=aliases)["key"] == "a"
+
+    with pytest.raises(RuntimeError, match="has no loaded target"):
+        mgr.route("cold", aliases=aliases)

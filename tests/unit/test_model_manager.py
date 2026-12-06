@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 import pytest
+import requests
 from fastapi.testclient import TestClient
 
 import harness.models as models_module
@@ -1372,6 +1373,167 @@ def test_alias_chat_routes_to_the_loaded_instance(client, monkeypatch):
     row = c.get("/v1/residency").json()["instances"][0]
     assert row["active_requests"] == 0
     assert row["idle_s"] < 5
+
+
+def test_alias_chat_fails_over_to_the_next_target(client, monkeypatch, capsys):
+    c, app = client
+    models_dir = app.state.models.models_dir
+    for key in ("a", "b"):
+        (models_dir / f"{key}.gguf").write_bytes(b"x")
+    first = c.post("/v1/server/start",
+                   json={"model": "a.gguf", "key": "a"}).json()
+    second = c.post("/v1/server/start",
+                    json={"model": "b.gguf", "key": "b"}).json()
+    c.post("/v1/aliases", json={"name": "pair", "targets": ["a", "b"]})
+
+    class Resp:
+        def __init__(self, status, payload):
+            self.status_code = status
+            self._payload = payload
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(
+                    f"{self.status_code} upstream", response=self)
+
+        def json(self):
+            return self._payload
+
+    calls = []
+
+    def fake(url, json=None, headers=None, stream=False, timeout=None):
+        model = json["model"]
+        calls.append((url, model))
+        if model == "a":
+            return Resp(503, {"error": "a is down"})
+        return Resp(200, {"choices": [{"message": {
+            "role": "assistant", "content": "from b"}}]})
+
+    monkeypatch.setattr("splinter.server.requests.post", fake)
+    r = c.post("/v1/openai/chat/completions", json={
+        "model": "pair",
+        "messages": [{"role": "user", "content": "hello"}],
+    })
+
+    assert r.status_code == 200, r.text
+    assert r.json()["choices"][0]["message"]["content"] == "from b"
+    assert [model for _url, model in calls] == ["a", "b"]
+    assert calls[0][0] == f"http://127.0.0.1:{first['port']}/v1/chat/completions"
+    assert calls[1][0] == f"http://127.0.0.1:{second['port']}/v1/chat/completions"
+
+    rows = {row["key"]: row for row in c.get("/v1/residency").json()["instances"]}
+    assert rows["a"]["healthy"] is False
+    assert "503" in rows["a"]["last_error"]
+    assert rows["a"]["failure_count"] == 1
+    assert rows["b"]["healthy"] is True
+    assert "[alias] pair -> b" in capsys.readouterr().err
+
+
+def test_alias_stream_fails_over_before_the_first_chunk(client, monkeypatch,
+                                                        capsys):
+    c, app = client
+    models_dir = app.state.models.models_dir
+    for key in ("a", "b"):
+        (models_dir / f"{key}.gguf").write_bytes(b"x")
+    c.post("/v1/server/start", json={"model": "a.gguf", "key": "a"})
+    c.post("/v1/server/start", json={"model": "b.gguf", "key": "b"})
+    c.post("/v1/aliases", json={"name": "pair", "targets": ["a", "b"]})
+
+    class StreamResp:
+        status_code = 200
+
+        def raise_for_status(self):
+            pass
+
+        def iter_lines(self, decode_unicode=True):
+            return iter([
+                'data: {"choices":[{"delta":{"content":"from b"}}]}',
+                "data: [DONE]",
+            ])
+
+    calls = []
+
+    def fake(url, json=None, headers=None, stream=False, timeout=None):
+        model = json["model"]
+        calls.append(model)
+        if model == "a":
+            raise requests.ConnectionError("a refused")
+        return StreamResp()
+
+    monkeypatch.setattr("splinter.server.requests.post", fake)
+    with c.stream("POST", "/v1/openai/chat/completions", json={
+        "model": "pair", "stream": True,
+        "messages": [{"role": "user", "content": "hello"}],
+    }) as response:
+        assert response.status_code == 200
+        lines = [line for line in response.iter_lines()
+                 if line.startswith("data: ")]
+
+    assert calls == ["a", "b"]
+    assert any('"from b"' in line for line in lines)
+    assert lines[-1].strip() == "data: [DONE]"
+    assert "[alias] pair -> b" in capsys.readouterr().err
+
+
+def test_alias_does_not_fail_over_on_a_bad_request(client, monkeypatch):
+    c, app = client
+    models_dir = app.state.models.models_dir
+    for key in ("a", "b"):
+        (models_dir / f"{key}.gguf").write_bytes(b"x")
+    c.post("/v1/server/start", json={"model": "a.gguf", "key": "a"})
+    c.post("/v1/server/start", json={"model": "b.gguf", "key": "b"})
+    c.post("/v1/aliases", json={"name": "pair", "targets": ["a", "b"]})
+
+    class Resp:
+        status_code = 400
+
+        def raise_for_status(self):
+            raise requests.HTTPError("400 bad request", response=self)
+
+    calls = []
+
+    def fake(url, json=None, headers=None, stream=False, timeout=None):
+        calls.append(json["model"])
+        return Resp()
+
+    monkeypatch.setattr("splinter.server.requests.post", fake)
+    with pytest.raises(requests.HTTPError):
+        c.post("/v1/openai/chat/completions", json={
+            "model": "pair",
+            "messages": [{"role": "user", "content": "hello"}],
+        })
+
+    assert calls == ["a"]  # a 4xx is the request's fault, not a bad target
+    rows = {row["key"]: row for row in c.get("/v1/residency").json()["instances"]}
+    assert rows["a"]["healthy"] is True
+    assert rows["a"]["failure_count"] == 0
+
+
+def test_alias_reports_502_when_every_target_fails(client, monkeypatch):
+    c, app = client
+    models_dir = app.state.models.models_dir
+    for key in ("a", "b"):
+        (models_dir / f"{key}.gguf").write_bytes(b"x")
+    c.post("/v1/server/start", json={"model": "a.gguf", "key": "a"})
+    c.post("/v1/server/start", json={"model": "b.gguf", "key": "b"})
+    c.post("/v1/aliases", json={"name": "pair", "targets": ["a", "b"]})
+
+    class Resp:
+        status_code = 503
+
+        def raise_for_status(self):
+            raise requests.HTTPError("503 upstream", response=self)
+
+    monkeypatch.setattr(
+        "splinter.server.requests.post",
+        lambda *a, **kw: Resp())
+    r = c.post("/v1/openai/chat/completions", json={
+        "model": "pair", "messages": [{"role": "user", "content": "hello"}]})
+
+    assert r.status_code == 502
+    assert "all upstream targets failed" in r.text
+    rows = c.get("/v1/residency").json()["instances"]
+    assert [row["failure_count"] for row in rows] == [1, 1]
 
 
 def test_alias_chat_refuses_when_no_target_is_loaded(client):
