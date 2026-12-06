@@ -4090,7 +4090,17 @@ def create_app(
     @app.post("/v1/residency/evict")
     def evict(req: EvictRequest):
         """Unload idle, unpinned instances until the requested GiB is free."""
-        return models_manager.evict(req.target_gb, exclude=req.exclude,
+        # The applied stack owns its resident tiers: do not evict them behind
+        # its back, even when they are not individually pinned.
+        exclude = list(req.exclude)
+        try:
+            for tier in stack_manager.status().get("tiers") or []:
+                key = str(tier.get("key") or "")
+                if key and key not in exclude:
+                    exclude.append(key)
+        except Exception:  # noqa: BLE001 - a broken stack must not block eviction
+            pass
+        return models_manager.evict(req.target_gb, exclude=exclude,
                                     dry_run=req.dry_run)
 
     @app.get("/v1/aliases")
