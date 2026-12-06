@@ -300,8 +300,16 @@ def test_a_workspace_cwd_reaches_the_gateway(tmp_path, monkeypatch):
     workspace.mkdir(parents=True)
     monkeypatch.setattr(tool_hook, "SUBAGENT_WORKSPACE_ROOT", root)
 
-    outcome = tool_hook.decide(
-        _subagent(str(workspace)),
-        post=lambda url, body: {"status": "approved"},
-        get=lambda url: {})
+    calls = []
+
+    def post(url, body):
+        calls.append((url, body))
+        return {"status": "approved"}
+
+    outcome = tool_hook.decide(_subagent(str(workspace)), post=post,
+                               get=lambda url: {})
     assert outcome["status"] == "approved"
+    assert calls[0][0].endswith("/v1/tools/call")
+    assert calls[0][1]["args"]["cwd"] == str(workspace)
+    assert calls[0][1]["tool"]["name"] in ("subagent", "delegate",
+                                           "subagent_fork")

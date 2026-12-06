@@ -22,9 +22,10 @@ def test_load_conversations_generated_corpus():
 
 
 def test_estimate_tokens():
-    assert m.estimate_tokens("") >= 1
+    assert m.estimate_tokens("") == 1
     assert m.estimate_tokens("a" * 40) == 10
-    assert m.estimate_tokens("hello world") >= 1
+    assert m.estimate_tokens("hello world") == 2
+    assert m.estimate_tokens("a" * 41) == 10
 
 
 def test_lmstudio_messages_full_history():

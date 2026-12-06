@@ -111,3 +111,29 @@ def test_unloading_retires_the_provider_and_profile_it_orphans(client):
     # the default must not keep pointing at the dead one either
     assert (st.registry.default or "").lower() != "local-x"
     assert (st.engines.default or "").lower() != "local-x"
+
+
+def test_unload_loaded_removes_a_real_instance_and_its_provider(client, monkeypatch):
+    app = client.app
+    st = app.state.harness
+    from harness.models import ServerInstance
+
+    inst = ServerInstance(key="live", port=1244, model="fake-model", pid=999)
+    app.state.models._instances["live"] = inst
+    st.registry.providers.append(
+        Provider(name="local-live", base_url="http://127.0.0.1:1244",
+                 model="fake-model"))
+    st.registry.default = "local-live"
+    st.engines.engines.append(EngineProfile(name="local-live", kind="llamacpp"))
+    st.engines.default = "local-live"
+    monkeypatch.setattr(app.state.models, "status", lambda: {
+        "instances": [inst.to_dict()]})
+    monkeypatch.setattr(app.state.models, "unload",
+                        lambda key, **kw: {"ok": True, "unloaded": key})
+
+    body = client.post("/v1/server/unload-loaded").json()
+
+    assert body["instances"] == ["live"]
+    assert "local-live" in body["retired"]
+    assert "local-live" not in [p.name for p in st.registry.providers]
+    assert "local-live" not in [e.name for e in st.engines.engines]

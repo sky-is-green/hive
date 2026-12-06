@@ -96,6 +96,19 @@ _SECRET_RULES = (
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"), "[redacted-secret]"),
     # AWS access key IDs
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[redacted-secret]"),
+    # PEM private-key blocks (the whole block is the secret)
+    (
+        re.compile(
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
+            re.S,
+        ),
+        "[redacted-private-key]",
+    ),
+    # JWT access tokens (header.payload.signature)
+    (
+        re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"),
+        "[redacted-secret]",
+    ),
     # Bearer/Authorization header values (keep the label, drop the secret)
     (
         re.compile(

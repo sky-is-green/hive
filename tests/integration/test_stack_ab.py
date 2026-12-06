@@ -348,7 +348,8 @@ def test_same_turns_two_stacks_one_report():
     assert (row["conversation_id"], row["turn"]) == ("c1", 2)
     assert row["a"]["answer_hive_hit_ratio"] == 1.0
     assert row["b"]["answer_hive_hit_ratio"] == 0.0
-    assert row["a"]["hive_ctx_tokens"] > 0 and row["b"]["fifo_ctx_tokens"] >= 0
+    assert row["a"]["hive_ctx_tokens"] > 0
+    assert row["b"]["fifo_ctx_tokens"] < row["a"]["hive_ctx_tokens"]
 
     # counts are reported but excluded from the verdict
     counts = [m for m in report["quality_verdict"]["metrics"]
@@ -517,13 +518,14 @@ def test_format_report_renders_only_from_the_dict():
         ultra=ultra, medium=medium, fifo_budget=1,
         bench=bench_stacks({"name": "x"}, {"name": "y"},
                            post=lambda url, body, **kw: _bench_response(40.0, 20.0)))
+    report["caveats"] = ["first caveat", "second caveat"]
     text = format_report(report)
     assert report["quality_verdict"]["winner"] in text
     assert "[turns.identical]" in text
     assert "[throughput.response.winner]" in text
     assert "peer-2tier" in text and "peer-3tier" in text
-    for caveat in report["caveats"]:
-        assert f"caveat[0]" in text and caveat in text
+    for index, caveat in enumerate(report["caveats"]):
+        assert f"caveat[{index}]" in text and caveat in text
     # the rendered text survives a JSON round-trip: it is read off the artifact
     assert format_report(json.loads(json.dumps(report))) == text
 

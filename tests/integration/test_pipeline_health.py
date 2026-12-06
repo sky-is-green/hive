@@ -30,11 +30,13 @@ def test_congestion_escalates_and_degrades_then_recovers():
         monitor.metrics.record_drone_latency(5)
 
     # 4. Recovery is gradual (one level per update, per Appendix C.3).
+    start = degradation.current_level
     levels = []
     for _ in range(5):
         report = monitor.check_congestion()
         levels.append(degradation.update(report))
-    assert levels[0] <= 2          # recovered at most one level on first step
+    assert levels[0] == max(start - 1, 0)
+    assert all(b == max(a - 1, 0) for a, b in zip([start, *levels], levels))
     assert levels[-1] == 0         # fully recovered
     assert not degradation.should_fallback_fifo()
 

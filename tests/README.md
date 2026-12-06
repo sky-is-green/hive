@@ -31,16 +31,16 @@ Markers are assigned automatically from the test-file stem in
 | Group | Tests |
 |---|---:|
 | core | 357 |
-| serving | 474 |
+| serving | 477 |
 | agent | 217 |
-| memory | 215 |
+| memory | 218 |
 | cascade | 281 |
 | ui | 106 |
 | platform | 44 |
 | research | 61 |
 | conformance | 100 |
 
-`fast` collects 1580 unit/integration tests after excluding slow/live/optional.
+`fast` collects 1586 unit/integration tests after excluding slow/live/optional.
 
 ## Environment
 
@@ -60,8 +60,8 @@ use `pytest.importorskip` or a marked skip with the dependency named.
 
 ## Current baseline
 
-- Full unit suite locally: **1573 passed, 45 skipped, 0 failed**.
-- Full unit + integration locally: **1698 passed, 58 skipped, 0 failed**.
+- Full unit suite locally: **1579 passed, 45 skipped, 0 failed**.
+- Full unit + integration locally: **1704 passed, 58 skipped, 0 failed**.
 - Per-area runs are green; conformance is 100 skipped without the Rust
   binaries and sentence-transformers.
 - Static audit: `scripts/test_audit.py` reports **0 findings** (no

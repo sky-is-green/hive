@@ -90,3 +90,20 @@ def test_assembly_does_not_duplicate_concepts():
     selected = [store.chunks[cid].content for cid in result.selected_chunk_ids]
     assert len(set(selected)) == len(selected)
     assert sum("JWT" in content for content in selected) <= 1
+
+def test_empty_store_assembles_nothing():
+    result = ContextAssembler().assemble(
+        query="anything", current_turn=1, store=ContextStore(),
+        router=DroneRouter(),
+        ultra_small=FakeUltraSmall(lambda q, c: 0.0,
+                                   lambda t: np.array([1.0, 0.0, 0.0])),
+        medium=FakeMedium(), escalation=EscalationHandler(),
+        dedup=ContextDeduplicator(),
+        drift_detector=TopicDriftDetector(
+            embed_fn=lambda t: np.array([1.0, 0.0, 0.0])),
+        budget=AdaptiveBudget(), max_context=8192,
+    )
+    assert result.chunks_used == 0
+    assert result.selected_chunk_ids == []
+    assert result.content == ""
+    assert result.token_count == 0

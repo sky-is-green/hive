@@ -138,5 +138,5 @@ class OpenAICompatBackend(LLMBackend):
                 f"{self.base_url}/v1/models", headers=self._headers(), timeout=10
             )
             return resp.ok
-        except requests.RequestException:
+        except (requests.RequestException, OSError):
             return False

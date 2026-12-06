@@ -161,3 +161,15 @@ def test_pinned_prefix_byte_stable_across_turns():
     assert second["mode"] == "prefix_caching"
     assert second["prefix_stable"] is True
     assert first["cache_invalidated"] is False
+
+def test_openai_compat_health_false_on_error_and_unreachable():
+    backend = OpenAICompatBackend(base_url="localhost",
+                                  transport=FakeTransport(ok=False))
+    assert backend.health() is False
+
+    class DeadTransport:
+        def get(self, url, headers=None, timeout=None):
+            raise OSError("connection refused")
+
+    dead = OpenAICompatBackend(base_url="localhost", transport=DeadTransport())
+    assert dead.health() is False

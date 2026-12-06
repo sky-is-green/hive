@@ -1,5 +1,6 @@
 """The detached-serve record: paths, round-trip, stale detection."""
 import os
+import subprocess
 import sys
 
 import pytest
@@ -74,6 +75,19 @@ def test_terminate_on_a_dead_pid_is_a_noop():
     ok, message = serve_state.terminate(0)
     assert ok is True
     assert "stopped" in message
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal semantics")
+def test_terminate_stops_a_live_process():
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        ok, message = serve_state.terminate(proc.pid, timeout=2)
+        assert ok is True, message
+        proc.wait(timeout=3)
+        assert proc.poll() is not None
+    finally:
+        if proc.poll() is None:
+            proc.kill()
 
 
 def test_tail_and_duration(tmp_path):

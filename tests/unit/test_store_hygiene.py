@@ -109,3 +109,21 @@ def test_hive_config_exposes_hygiene_knobs():
     cfg = SplinterConfig()
     assert cfg.strip_secrets is True
     assert cfg.max_chunk_chars == DEFAULT_MAX_CHUNK_CHARS
+
+
+def test_pem_private_key_is_redacted_whole():
+    text = ("before\n-----BEGIN PRIVATE KEY-----\n"
+            "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n"
+            "-----END PRIVATE KEY-----\nafter")
+    out = sanitize_for_storage(text)
+    assert "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC" not in out
+    assert "[redacted-private-key]" in out
+    assert "before" in out and "after" in out
+
+
+def test_jwt_is_redacted():
+    jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.signature123"
+    out = sanitize_for_storage(f"auth {jwt} done")
+    assert jwt not in out
+    assert "[redacted-secret]" in out
+    assert "auth" in out and "done" in out

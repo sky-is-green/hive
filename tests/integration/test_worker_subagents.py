@@ -360,7 +360,7 @@ def test_face_calls_worker_subagent_and_receives_its_text():
     face_turns = [
         FakeMessage(tool_calls=[tool_call("s1", spec["name"],
                                           {"task": "what does ADR-L2 say?"})]),
-        FakeMessage(content=f"ADR-L2: {retrieved}"),
+        FakeMessage(content="FACE-USED-TOOL"),
     ]
     face_client = FakeClient(face_turns)
 
@@ -399,7 +399,8 @@ def test_face_calls_worker_subagent_and_receives_its_text():
     # 2. the worker's returned text reached the face's context and was used
     tool_result = face_messages[-1]
     assert tool_result["content"] == retrieved
-    assert retrieved in answer
+    assert answer == "FACE-USED-TOOL"
+    assert retrieved not in answer  # the answer is the face's own text
     # 3. the dispatch was attributed: one model span, parented tool events
     span = [e for e in events if e["type"] == "model"]
     assert [e["phase"] for e in span] == ["start", "end"]

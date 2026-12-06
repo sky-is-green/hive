@@ -11,6 +11,7 @@ import pytest
 
 from harness.agent_hooks import (
     HOOK_ID,
+    HOOK_PLUGIN,
     ensure_hook_profile,
     hook_config,
     preflight_runtime,
@@ -34,10 +35,13 @@ def test_hook_profile_is_installed_and_idempotent(tmp_path):
     hooks = json.loads((home / "hive-hooks.json").read_text(encoding="utf-8"))
     assert hooks["hooks"]["PreToolUse"][0]["hooks"][0]["type"] == "command"
     patch = (home / "cordis.patch.yml").read_text(encoding="utf-8")
-    assert "- insert:" in patch
-    assert f"id: {HOOK_ID}" in patch
-    assert "hooks-claude-code" in patch
-    assert "configPath:" in patch
+    import yaml
+
+    rows = yaml.safe_load(patch)
+    inserted = rows[0]["insert"][0]
+    assert inserted["id"] == HOOK_ID
+    assert inserted["name"] == HOOK_PLUGIN
+    assert inserted["config"]["configPath"] == str(home / "hive-hooks.json")
     second = ensure_hook_profile(home, tmp_path, python=sys.executable)
     assert second["installed"] is True
     assert "already installed" in second["reason"]

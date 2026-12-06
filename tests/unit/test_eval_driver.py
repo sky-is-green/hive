@@ -29,7 +29,7 @@ def _unused_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def test_spec_hash_is_pinned() -> None:
+def test_driver_spec_constant_is_pinned() -> None:
     # The spec file now lives with the ternary package in the forensics repo
     # (`bonsai_forensics/spec.md`), where tests/ternary/test_spec.py pins its
     # hash. Here we only pin the driver's copy of the constant.

@@ -88,12 +88,13 @@ def test_quality_provider_filters_paths(monkeypatch):
     assert good.quality == 0.95
 
 
-def test_quality_provider_that_filters_everything_keeps_the_route_path(monkeypatch):
+def test_quality_provider_that_filters_everything_falls_back_to_cheapest(monkeypatch):
     monkeypatch.setattr(
         sched, "paths_for_bucket", lambda bucket: (get_path("P1"), get_path("P2"))
     )
     plan = plan_request(RouteDecision("qa", 1.0), out_len=10, quality=lambda pid: 0.1)
     assert plan.path == "P1"
+    assert plan.quality == 0.1
 
 
 def test_plan_round_trips():
