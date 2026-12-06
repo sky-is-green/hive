@@ -404,20 +404,34 @@ def test_open_gate_defaults_to_off():
     assert rc.open_gate(rc.build_parser().parse_args([])) is None
 
 
-def test_open_gate_flags_and_construction():
+def test_open_gate_flags_and_construction(monkeypatch):
     args = rc.build_parser().parse_args(
-        ["--gate", "intern-0.8b", "--judge", "deterministic"]
+        ["--gate", "intern-0.8b", "--judge", "deterministic",
+         "--gate-threshold", "0.7"]
     )
     assert args.gate_head == "L0.75"
-    assert args.gate_threshold == 0.5
+    assert args.gate_threshold == 0.7
+
+    # Without the committed heads, test the wiring (argument forwarding and
+    # the operator message) with a stub; the real head math is covered by the
+    # synthetic npz tests in test_cascade_learned_gate.py.
+    from harness.cascade.learned_gate import HEADS_FILE
+
+    if not HEADS_FILE.is_file():
+        class StubGate:
+            def __init__(self, head):
+                self.head = type("Head", (), {"name": head})()
+                self.model_id = "internlm/Intern-Decision-0.8B"
+
+        monkeypatch.setattr(rc, "LearnedGate", StubGate)
 
     err = io.StringIO()
     gate = rc.open_gate(args, err=err)
-    if gate is None:
-        pytest.skip("heads npz not present (head load failed -> gate off)")
+    assert gate is not None
     assert gate.head.name == "L0.75"
     assert gate.model_id == "internlm/Intern-Decision-0.8B"
     assert "learned gate on" in err.getvalue()
+    assert "0.70" in err.getvalue()
 
 
 def test_open_gate_refuses_scion_and_the_wrong_judge():
