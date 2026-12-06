@@ -45,12 +45,6 @@ REASONING_EFFORT = "low"
 #: dsh plugin module names (the base bundle ships them; we mount/configure).
 PI_AI_PLUGIN = "@deepseek-ai/dsh-llm-pi-ai"
 SUBAGENT_TOOL_PLUGIN = "@deepseek-ai/dsh-tool-subagent"
-SUBAGENT_SPAWN_PLUGIN = "@deepseek-ai/dsh-subagent-spawn-in-process"
-#: The subagent **service definition**.  The SDK runtime's built-in
-#: composition mounts the tool but neither this nor a provider, so a profile
-#: that only configures routes/tools leaves every subagent row pending and the
-#: runtime refuses to boot ("waiting for service: subagents").
-SUBAGENT_SERVICE_PLUGIN = "@deepseek-ai/dsh-subagent"
 
 #: The profile-owned JSONL session store.  DSH no longer reads
 #: ``DSH_SESSION_ROOT``; the generated patch sets this row's ``root`` so Hive's
@@ -70,11 +64,16 @@ OPENAI_COMPLETIONS_API = "openai-completions"
 #: needed), so tier routes authenticate without a second Hive-only variable.
 PI_AI_API_KEY_ENV = "DEEPSEEK_API_KEY"
 
-#: Subagent provider the generated tool rows delegate through.  The SDK
-#: runtime's base composition mounts ``dsh-tool-subagent`` but **no provider**
-#: (the tool row sits pending and the runtime refuses to boot), so the
-#: generated profile mounts its own, under a name we own.
-SPAWN_PROVIDER = "lsc-spawn"
+#: Rows the stock profile already mounts.  A DSH patch names one of these by
+#: id; every other row must be inside an ``insert`` block or DSH warns
+#: "entry not found" and drops it.
+PATCH_EXISTING_IDS = frozenset({
+    REASONING_ROW_ID, SESSION_PERSISTENCE_ROW_ID, PI_AI_ROW_ID,
+})
+
+#: Subagent provider the stock SDK profile already mounts.  We reuse it
+#: rather than inserting a second ``dsh-subagent`` service/provider pair.
+SPAWN_PROVIDER = "spawn"
 
 #: System-side subagent tool names per role (face is never a subagent).
 TOOL_NAMES: dict[str, str] = {
@@ -206,20 +205,16 @@ def routing_entries(routes: list[TierRoute], *,
                     "provider": route.route,
                     "model": route.model,
                 },
-                # A worker runs its own tools; it must not spawn children.
-                "maxDepth": 0,
+                # The child itself is depth 1.  ``1`` admits that child but
+                # rejects a grandchild when this tool is called again.
+                "maxDepth": 1,
                 # Delegation is a foreground call the face waits on (v1).
                 "enableRunInBackground": False,
             },
         })
     entries.extend([
-        {"id": "lsc-subagent-service", "name": SUBAGENT_SERVICE_PLUGIN},
-        {
-            "id": "lsc-subagent-spawn",
-            "name": SUBAGENT_SPAWN_PLUGIN,
-            "config": {"providerName": SPAWN_PROVIDER},
-        },
-        {"id": PI_AI_ROW_ID, "name": PI_AI_PLUGIN, "config": {"providers": providers}},
+        {"id": PI_AI_ROW_ID, "name": PI_AI_PLUGIN,
+         "config": {"providers": providers}},
         *tools,
     ])
     return entries
@@ -236,6 +231,25 @@ def render_entries(entries: list[dict[str, Any]]) -> str:
         "- " + json.dumps(entry, sort_keys=True, separators=(", ", ": ")) + "\n"
         for entry in entries
     )
+
+
+def render_patch(entries: list[dict[str, Any]]) -> str:
+    """Render one DSH ``--patch`` file from logical rows.
+
+    Existing profile rows are patched by id.  New rows go in a single
+    ``insert`` block; without that wrapper DSH reports "entry not found" and
+    silently drops the row.
+    """
+    direct = [e for e in entries if e.get("id") in PATCH_EXISTING_IDS]
+    inserted = [e for e in entries if e.get("id") not in PATCH_EXISTING_IDS]
+    lines = ["- " + json.dumps(entry, sort_keys=True,
+                               separators=(", ", ": ")) for entry in direct]
+    if inserted:
+        lines.append("- insert:")
+        lines.extend("    - " + json.dumps(entry, sort_keys=True,
+                                           separators=(", ", ": "))
+                     for entry in inserted)
+    return "\n".join(lines) + "\n"
 
 
 def config_digest(entries: list[dict[str, Any]]) -> str:
@@ -276,6 +290,6 @@ def generate_runtime_config(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"lsc-stack-{digest}.yml"
-    path.write_text(render_entries(entries), encoding="utf-8")
+    path.write_text(render_patch(entries), encoding="utf-8")
     return GeneratedRuntime(path=path, digest=digest, routes=routes,
                             entries=entries)

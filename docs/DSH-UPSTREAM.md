@@ -64,16 +64,35 @@ The fix is implemented:
 
 - `generate_runtime_config` writes an **overlay-only** patch (tier routes,
   delegate tools, session root, face reasoning row);
-- `DshAgentService` passes it through `DeepSeekHarness(patches=...)`;
+- new rows go inside a DSH `- insert:` block; existing rows
+  (`llm-pi-ai`, `session-persistence-jsonl`, `llm-deepseek`) are patched by
+  id. Without `insert`, DSH warns "entry not found" and silently drops the
+  row;
+- the stock `@deepseek-ai/dsh-subagent` service and `spawn` provider are
+  reused; the generated `delegate_*` tools set `maxDepth: 1`, which admits
+  the child at depth 1 and rejects a grandchild;
+- `DshAgentService` passes the file through `DeepSeekHarness(patches=...)`;
 - `DSH_CORDIS_CONFIG` and `DSH_SESSION_ROOT` are gone from the runtime env;
 - `session-persistence-jsonl.root` points at Hive’s session root;
 - generated pi-ai routes resolve `DEEPSEEK_API_KEY`, so a custom tier route
   actually authenticates.
 
-Live evidence on 0.2.2-rc.5: the fake model requested `bash`, DSH invoked
-`PreToolUse`, the gateway approved, and `echo HIVE-LIVE-OK` returned
-`HIVE-LIVE-OK`. A second run denied the call: `hook/result: block` (exit 2)
-and the marker file was never created.
+Live evidence on 0.2.2-rc.5:
+
+- **Tool approval:** the fake model requested `bash`, DSH invoked
+  `PreToolUse`, the gateway approved, and `echo HIVE-LIVE-OK` returned
+  `HIVE-LIVE-OK`. A second run denied the call: `hook/result: block`
+  (exit 2) and the marker file was never created.
+- **Real delegation:** a fake face called `delegate_worker`; DSH spawned a
+  child against a live llama-server on `:1240` using the Conductor 1.7B,
+  and the child answered `2+2 = 4` (51 generated tokens, one worker
+  request).
+- **Persistence:** DSH writes `session.v4.jsonl.zstd` under the patched
+  session root. `_prior_transcript` now matches versioned filenames, and a
+  real DSH session was read back as `[("(continued)", "PRIOR-ANSWER")]`.
+  A new runtime cannot reuse a persisted session id; Hive already uses
+  generation-suffixed ids plus transcript handoff, which is the correct
+  model.
 
 ## What is new
 

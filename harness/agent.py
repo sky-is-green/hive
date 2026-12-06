@@ -433,12 +433,14 @@ class DshAgentService:
         import zstandard
 
         prior_gen = self._generation - 1
+        # DSH 0.2.x writes ``session.v4.jsonl.zstd`` (version zero keeps the
+        # unsuffixed name), so match the generation component, not one spelling.
         candidates = [self.session_root.glob(
-            f"*/agent-{conversation_id}-g{prior_gen}/session.jsonl.zstd")]
+            f"*/agent-{conversation_id}-g{prior_gen}/session*.jsonl.zstd")]
         if prior_gen == 0:
             # legacy unsuffixed sessions from before generations existed
             candidates.append(self.session_root.glob(
-                f"*/agent-{conversation_id}/session.jsonl.zstd"))
+                f"*/agent-{conversation_id}/session*.jsonl.zstd"))
         pairs: list[tuple[str, str]] = []
         for glob in candidates:
             for path in glob:

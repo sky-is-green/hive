@@ -696,7 +696,8 @@ def test_agent_handoff_after_runtime_rebuild(agent_client, tmp_path):
     record = {"type": "assistant/message", "data": {"message": {"content": [
         {"type": "text", "text": "Earlier you asked me to remember ALPHA-9."}]}}}
     cctx = zstandard.ZstdCompressor()
-    with open(log_dir / "session.jsonl.zstd", "wb") as fh:
+    # DSH 0.2.x writes a versioned generation filename.
+    with open(log_dir / "session.v4.jsonl.zstd", "wb") as fh:
         with cctx.stream_writer(fh, closefd=False) as sw:
             sw.write((json.dumps(record) + "\n").encode("utf-8"))
     # model change -> rebuild -> generation 1

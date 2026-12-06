@@ -17,12 +17,11 @@ from harness.stack_runtime import (
     SESSION_PERSISTENCE_PLUGIN,
     SESSION_PERSISTENCE_ROW_ID,
     SPAWN_PROVIDER,
-    SUBAGENT_SERVICE_PLUGIN,
-    SUBAGENT_SPAWN_PLUGIN,
     SUBAGENT_TOOL_PLUGIN,
     config_digest,
     generate_runtime_config,
     render_entries,
+    render_patch,
     routing_entries,
     tier_routes,
 )
@@ -89,22 +88,16 @@ def test_explicit_base_url_wins_over_the_port():
 # ---------------------------------------------------------------------------
 
 
-def test_entries_mount_service_provider_routes_and_one_tool_per_tier():
+def test_entries_reuse_the_stock_subagent_provider_and_add_one_tool_per_tier():
     entries = routing_entries(tier_routes(_status()))
     ids = [e["id"] for e in entries]
 
     assert ids == [
-        "lsc-subagent-service", "lsc-subagent-spawn", PI_AI_ROW_ID,
-        "lsc-delegate-worker", "lsc-delegate-agency",
+        PI_AI_ROW_ID, "lsc-delegate-worker", "lsc-delegate-agency",
     ]
-    service = entries[0]
-    assert service["name"] == SUBAGENT_SERVICE_PLUGIN
-    provider = entries[1]
-    assert provider["name"] == SUBAGENT_SPAWN_PLUGIN
-    assert provider["config"] == {"providerName": SPAWN_PROVIDER}
-    assert entries[2]["name"] == PI_AI_PLUGIN
+    assert entries[0]["name"] == PI_AI_PLUGIN
 
-    providers = entries[2]["config"]["providers"]
+    providers = entries[0]["config"]["providers"]
     assert sorted(providers) == ["tier-agency", "tier-worker"]
     worker = providers["tier-worker"]
     assert worker["api"] == OPENAI_COMPLETIONS_API
@@ -115,13 +108,13 @@ def test_entries_mount_service_provider_routes_and_one_tool_per_tier():
     ]
 
     tool = _row_config(entries, "lsc-delegate-worker")
-    assert entries[3]["name"] == SUBAGENT_TOOL_PLUGIN
+    assert entries[1]["name"] == SUBAGENT_TOOL_PLUGIN
     assert tool["provider"] == SPAWN_PROVIDER
     assert tool["toolName"] == "delegate_worker"
     assert tool["agentOptions"] == {
         "provider": "tier-worker", "model": "Qwen3.5-4B-UD-Q4_K_XL",
     }
-    assert tool["maxDepth"] == 0  # workers cannot spawn children
+    assert tool["maxDepth"] == 1  # child is depth 1; grandchild is rejected
     assert tool["enableRunInBackground"] is False
 
 
@@ -144,6 +137,25 @@ def test_rendered_rows_are_json_flow_mappings():
     for line in lines:
         assert line.startswith("- ")
         json.loads(line[2:])  # JSON is valid YAML; the loader reads it as a mapping
+
+
+def test_patch_puts_new_rows_inside_insert_and_patches_existing_rows():
+    entries = [
+        {"id": "llm-pi-ai", "config": {"providers": {}}},
+        {"id": "session-persistence-jsonl", "name": "store",
+         "config": {"root": "/tmp/s"}},
+        {"id": "lsc-delegate-worker", "name": "tool",
+         "config": {"toolName": "delegate_worker"}},
+    ]
+
+    text = render_patch(entries)
+
+    assert "- {\"config\": {\"providers\": {}}, \"id\": \"llm-pi-ai\"}" in text
+    assert "- insert:" in text
+    insert_body = text.split("- insert:", 1)[1]
+    assert "lsc-delegate-worker" in insert_body
+    assert "session-persistence-jsonl" not in insert_body
+    assert "    - " in insert_body
 
 
 def test_generate_writes_only_the_patch_overlay(tmp_path):
