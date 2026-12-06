@@ -922,6 +922,8 @@ class _State:
         # the manager/alias store; splinter's OpenAI proxy reads them.
         self.models = None
         self.aliases = None
+        # Optional audit sink (event, **fields) installed by create_app.
+        self.audit = None
         # One drone per encoder choice: the Global tab can swap the model
         # at any time and the next conversation gets a drone for the new
         # choice.  The old ones are kept (a handful), so switching back
@@ -4104,17 +4106,21 @@ def create_app(
     def pin_model(key: str):
         """Pin one loaded model so idle/LRU eviction never selects it."""
         try:
-            return models_manager.pin(key)
+            row = models_manager.pin(key)
         except RuntimeError as exc:
             raise HTTPException(404, str(exc)) from exc
+        _serve_audit("residency.pin", key=key, pinned=True)
+        return row
 
     @app.post("/v1/models/{key}/unpin")
     def unpin_model(key: str):
         """Make one loaded model eligible for idle/LRU eviction again."""
         try:
-            return models_manager.unpin(key)
+            row = models_manager.unpin(key)
         except RuntimeError as exc:
             raise HTTPException(404, str(exc)) from exc
+        _serve_audit("residency.unpin", key=key)
+        return row
 
     @app.post("/v1/residency/evict")
     def evict(req: EvictRequest):
@@ -4125,8 +4131,37 @@ def create_app(
         for key in _stack_instance_keys():
             if key not in exclude:
                 exclude.append(key)
-        return models_manager.evict(req.target_gb, exclude=exclude,
-                                    dry_run=req.dry_run)
+        result = models_manager.evict(req.target_gb, exclude=exclude,
+                                      dry_run=req.dry_run)
+        _serve_audit(
+            "residency.evict",
+            target_gb=req.target_gb,
+            dry_run=bool(req.dry_run),
+            reclaimed_gb=result.get("reclaimed_gb"),
+            evicted=[row.get("key") for row in result.get("evicted") or []],
+            skipped_pinned=result.get("skipped_pinned") or [],
+            exclude=exclude,
+        )
+        return result
+
+    @app.get("/v1/residency/audit")
+    def residency_audit(limit: int = Query(default=50, ge=1, le=500)):
+        """Recent pin, eviction, alias and failover decisions."""
+        if not st.state_dir:
+            return {"records": [], "path": ""}
+        path = _state_paths().audit_file()
+        records: list[dict[str, Any]] = []
+        if path.is_file():
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for line in lines[-max(limit * 8, 200):]:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if str(row.get("event") or "").startswith(
+                        ("residency.", "alias.")):
+                    records.append(row)
+        return {"records": records[-limit:], "path": str(path)}
 
     @app.get("/v1/aliases")
     def list_aliases():
@@ -4142,6 +4177,8 @@ def create_app(
                                     strategy=req.strategy, pin=req.pin)
         except AliasError as exc:
             raise HTTPException(422, str(exc)) from exc
+        _serve_audit("alias.set", name=alias.name, targets=list(alias.targets),
+                     strategy=alias.strategy, pin=alias.pin)
         return {"ok": True, "alias": alias.to_dict()}
 
     @app.delete("/v1/aliases/{name}")
@@ -4152,6 +4189,7 @@ def create_app(
             raise HTTPException(422, str(exc)) from exc
         if not removed:
             raise HTTPException(404, f"no such alias: {name}")
+        _serve_audit("alias.delete", name=name)
         return {"ok": True, "removed": name}
 
     @app.get("/v1/aliases/{name}/resolve")
@@ -5331,6 +5369,21 @@ def create_app(
         from harness.state_store import StatePaths
 
         return StatePaths(Path(st.state_dir))
+
+    def _serve_audit(event: str, **fields: Any) -> None:
+        """Append one residency/alias decision to the settings audit log."""
+        if not st.state_dir:
+            return
+        try:
+            from harness.state_store import AuditLog
+
+            AuditLog(_state_paths().audit_file()).append(
+                {"event": event, "actor": "api", **fields})
+        except (OSError, TypeError, ValueError) as exc:
+            # An audit write must never break the serving action it records.
+            print(f"harness: serve audit write failed ({exc})", file=sys.stderr)
+
+    st.audit = _serve_audit
 
     def _controller():
         from harness.controller.service import ControllerService

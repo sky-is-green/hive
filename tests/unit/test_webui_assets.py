@@ -64,6 +64,9 @@ def test_models_page_mounts_the_library_and_serving_panels():
     app = (ROOT / "app.js").read_text(encoding="utf-8")
     assert "async function mountServingPanel()" in app
     assert "mountServingPanel()" in app
+    panel = (ROOT / "serving_panel.js").read_text(encoding="utf-8")
+    assert "/residency/audit" in panel
+    assert "alias.failover" in panel
 
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")

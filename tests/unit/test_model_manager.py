@@ -1340,6 +1340,19 @@ def test_residency_pin_alias_and_evict_endpoints(client):
     assert done["evicted"]
     assert c.delete("/v1/aliases/pair").json()["removed"] == "pair"
 
+    audit = c.get("/v1/residency/audit").json()["records"]
+    events = [row["event"] for row in audit]
+    assert {"residency.pin", "residency.unpin", "residency.evict",
+            "alias.set", "alias.delete"} <= set(events)
+    pin_rows = [(row["key"], row["event"]) for row in audit
+                if row["event"] in ("residency.pin", "residency.unpin")]
+    assert pin_rows == [("a", "residency.pin"), ("a", "residency.unpin")]
+    alias_set = next(row for row in audit if row["event"] == "alias.set")
+    assert alias_set["targets"] == ["a", "b"] and alias_set["strategy"] == "failover"
+    evict_row = next(row for row in audit
+                     if row["event"] == "residency.evict" and not row["dry_run"])
+    assert evict_row["evicted"]
+
 
 def test_alias_chat_routes_to_the_loaded_instance(client, monkeypatch):
     c, app = client
@@ -1428,6 +1441,13 @@ def test_alias_chat_fails_over_to_the_next_target(client, monkeypatch, capsys):
     assert rows["a"]["failure_count"] == 1
     assert rows["b"]["healthy"] is True
     assert "[alias] pair -> b" in capsys.readouterr().err
+
+    audit = c.get("/v1/residency/audit").json()["records"]
+    failover = next(row for row in audit if row["event"] == "alias.failover")
+    assert failover["alias"] == "pair"
+    assert failover["from_target"] == "a"
+    assert failover["to_target"] == "b"
+    assert "503" in failover["reason"]
 
 
 def test_alias_stream_fails_over_before_the_first_chunk(client, monkeypatch,

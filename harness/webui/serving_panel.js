@@ -26,7 +26,7 @@
     var base = String(opts.base || BASE).replace(/\/+$/, "");
     var fetchImpl = opts.fetch || (typeof global.fetch === "function" ? global.fetch.bind(global) : null);
     var confirmFn = opts.confirm || (typeof global.confirm === "function" ? global.confirm.bind(global) : function () { return false; });
-    var state = { instances: [], aliases: [], message: null, busy: "" };
+    var state = { instances: [], aliases: [], audit: [], message: null, busy: "" };
     var el = {};
 
     function h(tag, cls, text) {
@@ -74,6 +74,11 @@
         '<button class="hs-btn hs-primary" type="button" data-hs="save-alias">Save alias</button>',
         '<button class="hs-btn" type="button" data-hs="clear-alias">Clear</button>',
         '</div><div class="hs-alias-list"></div></div>',
+        '<div class="hs-panel"><div class="hs-panel-head"><h3>Audit trail</h3>',
+        '<span class="hs-note">recent pins, evictions, alias edits and failover</span></div>',
+        '<div class="hs-table-wrap"><table class="hs-table"><thead><tr>',
+        '<th>time</th><th>event</th><th>detail</th></tr></thead>',
+        '<tbody class="hs-audit"></tbody></table></div></div>',
       ].join("");
       root.appendChild(wrap);
       el = {
@@ -81,6 +86,7 @@
         count: wrap.querySelector(".hs-count"),
         instances: wrap.querySelector(".hs-instances"),
         aliases: wrap.querySelector(".hs-alias-list"),
+        audit: wrap.querySelector(".hs-audit"),
         aliasName: wrap.querySelector(".hs-alias-name"),
         aliasTargets: wrap.querySelector(".hs-alias-targets"),
         aliasStrategy: wrap.querySelector(".hs-alias-strategy"),
@@ -140,16 +146,57 @@
           '</div></div>';
       }).join("") || '<p class="hs-empty">No aliases yet.</p>';
     }
+    function auditDetail(row) {
+      var event = String(row.event || "");
+      if (event === "residency.pin") {
+        return "pinned " + (row.key || "");
+      }
+      if (event === "residency.unpin") {
+        return "unpinned " + (row.key || "");
+      }
+      if (event === "residency.evict") {
+        var keys = (row.evicted || []).join(", ") || "nothing";
+        return (row.dry_run ? "plan: " : "") + keys +
+          " · target " + num(row.target_gb).toFixed(1) + "G";
+      }
+      if (event === "alias.set") {
+        return (row.name || "") + " → " + (row.targets || []).join(", ") +
+          " [" + (row.strategy || "") + "]";
+      }
+      if (event === "alias.delete") return String(row.name || "");
+      if (event === "alias.failover") {
+        return (row.alias || "") + ": " + (row.from_target || "?") +
+          " → " + (row.to_target || "?") + " (" + (row.reason || "") + ")";
+      }
+      return JSON.stringify(row);
+    }
+    function renderAudit() {
+      if (!el.audit) return;
+      el.audit.innerHTML = (state.audit || []).map(function (row) {
+        var stamp = String(row.ts || "").replace("T", " ").replace("Z", "");
+        return '<tr><td class="hs-mono">' + esc(stamp) + '</td>' +
+          '<td><span class="hs-tag">' + esc(row.event || "event") + '</span></td>' +
+          '<td>' + esc(auditDetail(row)) + '</td></tr>';
+      }).join("") || '<tr><td colspan="3" class="hs-empty">No serving decisions recorded yet.</td></tr>';
+    }
     function renderAll() {
       renderMessage();
       if (el.count) renderInstances();
       if (el.aliases) renderAliases();
+      if (el.audit) renderAudit();
     }
     function refresh() {
       state.busy = "refresh"; renderAll();
-      return api("/residency").then(function (data) {
+      return Promise.all([
+        api("/residency"),
+        api("/residency/audit?limit=30").catch(function () {
+          return { records: [] };
+        })
+      ]).then(function (res) {
+        var data = res[0];
         state.instances = Array.isArray(data.instances) ? data.instances : [];
         state.aliases = Array.isArray(data.aliases) ? data.aliases : [];
+        state.audit = Array.isArray(res[1].records) ? res[1].records : [];
         state.busy = ""; renderAll();
       }).catch(function (err) {
         state.busy = "";

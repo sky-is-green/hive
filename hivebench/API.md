@@ -75,6 +75,7 @@ curl http://127.0.0.1:8765/health
 | `POST` | `/v1/models/{key}/pin` | Pin one loaded model so idle/LRU eviction never selects it. |
 | `POST` | `/v1/models/{key}/unpin` | Make one loaded model eligible for idle/LRU eviction again. |
 | `POST` | `/v1/residency/evict` | Unload idle, unpinned instances until the requested GiB is free. — body: `#/components/schemas/EvictRequest` |
+| `GET` | `/v1/residency/audit` | Recent pin, eviction, alias and failover decisions. |
 | `GET` | `/v1/aliases` | List application-facing model aliases. |
 | `POST` | `/v1/aliases` | Create or replace a model alias. — body: `#/components/schemas/AliasRequest` |
 | `DELETE` | `/v1/aliases/{name}` | Delete one model alias. |

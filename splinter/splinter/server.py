@@ -181,13 +181,22 @@ def _should_failover(exc: Exception) -> bool:
 
 
 def _log_alias_failover(requested: str, failed: dict, nxt: dict,
-                        exc: Exception) -> None:
+                        exc: Exception, audit=None) -> None:
     """One operator line when an alias moves to its next target."""
     if not failed.get("alias"):
         return
     reason = f"{type(exc).__name__}: {exc}"
     print(f"[alias] {requested} -> {nxt.get('model') or nxt.get('key')}: "
           f"{reason}", file=sys.stderr, flush=True)
+    if callable(audit):
+        try:
+            audit("alias.failover",
+                  alias=str(failed.get("alias")),
+                  from_target=str(failed.get("target") or failed.get("key") or ""),
+                  to_target=str(nxt.get("target") or nxt.get("key") or ""),
+                  reason=reason)
+        except Exception:  # noqa: BLE001 - auditing must not fail the request
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -230,6 +239,8 @@ class ConversationRegistry:
         self._inflight: set[str] = set()
         self._loggers: dict[str, EventLogger] = {}
         self._conv_provider: dict[str, str] = {}  # per-conversation override
+        # Optional audit sink (event, **fields) installed by the host.
+        self.audit = None
 
     def ultra(self):
         if self._ultra is None:
@@ -1003,6 +1014,7 @@ def create_app(
                 _log_alias_failover(
                     ctx.get("requested_model") or "", candidate,
                     candidates[index + 1], exc,
+                    audit=getattr(st, "audit", None),
                 )
             finally:
                 if manager is not None and key:
@@ -1071,6 +1083,7 @@ def create_app(
                 _log_alias_failover(
                     ctx.get("requested_model") or "", candidate,
                     candidates[index + 1], exc,
+                    audit=getattr(st, "audit", None),
                 )
             finally:
                 if manager is not None and key:
