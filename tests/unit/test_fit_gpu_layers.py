@@ -153,6 +153,107 @@ def test_exact_kiB_rates_behind_the_rounded_reference_table():
 
 
 # ---------------------------------------------------------------------------
+# Architecture 0 — LFM2/LFM3 per-layer head_count_kv (Conductor 1.7B)
+# ---------------------------------------------------------------------------
+def _lfm3_meta() -> dict:
+    """The shipped Conductor 1.7B header: 24 blocks, shortconv + attention.
+
+    ``head_count_kv`` is one int per layer (0 = shortconv/recurrent) and
+    ``sliding_window_pattern`` is one bool per layer.  Only the 11 nonzero
+    layers hold KV: 6 full-attention and 5 bounded by the 256-token window.
+    """
+    kv = [0, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0]
+    pattern = [False] * 24
+    for index in (4, 8, 12, 16, 20):
+        pattern[index] = True
+    return {
+        "general.architecture": "lfm3",
+        "lfm3.block_count": 24,
+        "lfm3.context_length": 262144,
+        "lfm3.embedding_length": 2048,
+        "lfm3.attention.head_count": 16,
+        "lfm3.attention.head_count_kv": kv,
+        "lfm3.attention.key_length": 128,
+        "lfm3.attention.value_length": 128,
+        "lfm3.attention.sliding_window": 256,
+        "lfm3.attention.sliding_window_pattern": pattern,
+    }
+
+
+def test_lfm3_per_layer_kv_heads_split_full_sliding_and_shortconv():
+    est = mm.attention_kv_estimate(gguf_meta=_lfm3_meta())
+
+    assert est is not None
+    assert est.full_layers == 6
+    assert est.sliding_layers == 5
+    assert est.linear_layers == 13
+    assert est.kv_heads == 4
+    assert est.kv_heads_per_layer[0] == 0
+    assert est.kv_heads_per_layer[2] == 4
+    # 6 full layers x 4 heads x (128 + 128) x 2 bytes = 12 KiB/token.
+    assert est.bytes_per_token("f16") == 12288.0
+    # Sliding layers saturate at 256 tokens, so 8192 is ~96 MiB, not zero.
+    assert est.bytes_at(8192, "f16") > 90 * 1024 * 1024
+
+
+def test_lfm3_gguf_header_keeps_per_layer_arrays(tmp_path):
+    """The header parser must not drop numeric arrays as ``<array:24>``."""
+    path = tmp_path / "conductor.gguf"
+    path.write_bytes(b"GGUF" + struct.pack("<I", 3))
+    # Minimal builder: the parser only needs the KV section for this check.
+    kv = _lfm3_meta()
+
+    def s(text: str) -> bytes:
+        raw = text.encode()
+        return struct.pack("<Q", len(raw)) + raw
+
+    body = b""
+    for key, value in kv.items():
+        body += s(key)
+        if isinstance(value, bool):
+            body += struct.pack("<I", 7) + struct.pack("<B", int(value))
+        elif isinstance(value, int):
+            body += struct.pack("<I", 4) + struct.pack("<I", value)
+        elif isinstance(value, str):
+            body += struct.pack("<I", 8) + s(value)
+        elif isinstance(value, list):
+            bools = all(isinstance(item, bool) for item in value)
+            body += struct.pack("<I", 9) + struct.pack("<I", 7 if bools else 4)
+            body += struct.pack("<Q", len(value))
+            for item in value:
+                body += struct.pack("<B" if bools else "<I", int(item))
+        else:
+            raise TypeError(type(value))
+    with path.open("ab") as handle:
+        handle.write(struct.pack("<Q", 0))
+        handle.write(struct.pack("<Q", len(kv)))
+        handle.write(body)
+
+    meta = mm._read_gguf_metadata(path)
+    assert meta["lfm3.attention.head_count_kv"] == kv["lfm3.attention.head_count_kv"]
+    assert meta["lfm3.attention.sliding_window_pattern"] == [
+        False, False, False, False, True, False, False, False, True,
+        False, False, False, True, False, False, False, True, False,
+        False, False, True, False, False, False,
+    ]
+
+
+def test_real_conductor_gguf_has_a_kv_budget():
+    """Regression with the shipped Conductor file when the checkout has it."""
+    path = Path(os.environ.get(
+        "HIVE_CONDUCTOR_GGUF",
+        Path(__file__).resolve().parents[2]
+        / "models/gguf/gguf/hive-conductor-1.7b-v1-Q4_K_M.gguf"))
+    if not path.is_file():
+        pytest.skip("Conductor GGUF not present in this checkout")
+    est = mm.attention_kv_estimate(path, kv_cache_type="f16")
+    assert est is not None
+    assert est.architecture == "lfm3"
+    assert est.full_layers > 0 and est.sliding_layers > 0
+    assert est.bytes_at(8192, "f16") > 0
+
+
+# ---------------------------------------------------------------------------
 # Architecture 1 — hybrid: only full-attention layers grow
 # ---------------------------------------------------------------------------
 def test_hybrid_linear_layers_cost_nothing():

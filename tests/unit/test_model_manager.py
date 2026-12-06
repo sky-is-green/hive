@@ -178,6 +178,44 @@ def test_load_uses_backend_binary(tmp_path, monkeypatch):
     assert info["backend"] == "rocm"
 
 
+def test_lfm3_launch_disables_reasoning_on_any_backend(manager, monkeypatch):
+    """HIVE-Q4-002: the roster answers in ``content``, not reasoning_content.
+
+    The flag belongs to the model architecture, not to the ``lfm3`` backend
+    alias: the same Conductor GGUF is served through vulkan/rocm/cpu.
+    """
+    (manager.models_dir / "conductor.gguf").write_bytes(b"x")
+    monkeypatch.setattr(models_module, "_read_gguf_metadata",
+                        lambda path: {"architecture": "lfm3"})
+
+    manager.start(model="conductor.gguf", backend="vulkan")
+
+    cmd = manager._spawned["cmd"]
+    assert cmd[cmd.index("--reasoning") + 1] == "off"
+
+
+def test_explicit_reasoning_flag_is_not_overridden(manager, monkeypatch):
+    (manager.models_dir / "conductor.gguf").write_bytes(b"x")
+    monkeypatch.setattr(models_module, "_read_gguf_metadata",
+                        lambda path: {"architecture": "lfm3"})
+
+    manager.start(model="conductor.gguf", extra_args=["--reasoning", "on"])
+
+    cmd = manager._spawned["cmd"]
+    assert cmd.count("--reasoning") == 1
+    assert cmd[cmd.index("--reasoning") + 1] == "on"
+
+
+def test_dense_model_keeps_the_template_default(manager, monkeypatch):
+    (manager.models_dir / "qwen.gguf").write_bytes(b"x")
+    monkeypatch.setattr(models_module, "_read_gguf_metadata",
+                        lambda path: {"architecture": "qwen3"})
+
+    manager.start(model="qwen.gguf")
+
+    assert "--reasoning" not in manager._spawned["cmd"]
+
+
 def test_load_unknown_backend_and_missing_backend_binary(tmp_path):
     mgr = LlamaServerManager(binary=tmp_path / "llama-server.exe",
                              models_dir=tmp_path / "m",

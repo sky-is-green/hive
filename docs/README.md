@@ -42,6 +42,12 @@ Start here:
 | prior art | [SLOT-PRIOR-ART.md](SLOT-PRIOR-ART.md) |
 | papers | [../splinter/SPLINTER-WHITE-PAPER.md](../splinter/SPLINTER-WHITE-PAPER.md), [../cascade/CASCADE-PAPER.md](../cascade/CASCADE-PAPER.md) |
 
+## Showcase readiness
+
+| Area | Docs |
+|---|---|
+| Qwen4 lane readiness, role evals, and smoke evidence | [QWEN4-READINESS.md](QWEN4-READINESS.md) |
+
 ## Rewrite record
 
 These are historical records for the Rust migration. The runtime is merged and

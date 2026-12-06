@@ -67,6 +67,17 @@ _MAX_STRING_LEN = 1 << 20
 _MAX_ARRAY_ELEMS = 1 << 24
 _MAX_LAYER_TYPES = 4096  # no model has more than a few hundred layers
 
+#: Per-layer attention arrays that carry meaning for the KV budget.  LFM2/LFM3
+#: write ``head_count_kv`` as one int per layer (0 marks a shortconv/recurrent
+#: layer) and ``sliding_window_pattern`` as one bool per layer.  Keeping these
+#: lets the estimator charge only the layers that actually hold a cache.
+_PER_LAYER_INT_ARRAYS = (
+    ".attention.head_count",
+    ".attention.head_count_kv",
+    ".attention.sliding_window_pattern",
+    ".attention.layer_types",
+)
+
 # LM Studio default models location (Windows) — checked first
 def _lmstudio_models_dir() -> Optional[Path]:
     candidates = [
@@ -100,7 +111,7 @@ def _default_binary() -> Path:
     return REPO_ROOT / "tools" / "llama.cpp" / exe
 
 
-BACKENDS = ("vulkan", "rocm", "cuda", "cpu", "sycl", "scion", "lfm3")
+BACKENDS = ("vulkan", "rocm", "cuda", "cpu", "sycl", "scion", "lfm3", "qwen4")
 # ``scion`` is the moe-corr-runtime fork (ternary PQ2_0 container + the
 # draft-mtp-sidecar drafter), staged at tools/backends/scion/llama-server.
 # The Scion stacks need it; the other backends are unchanged.
@@ -376,8 +387,18 @@ def _read_gguf_metadata(path: Path) -> dict:
                             # length prefix: skip by element size or the
                             # stream desyncs and every later key is garbage.
                             size = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}.get(atype, 1)
-                            fh.read(int(alen) * size)
-                            val = f"<array:{alen}>"
+                            keep = key.endswith(_PER_LAYER_INT_ARRAYS)
+                            if keep and int(alen) <= _MAX_LAYER_TYPES:
+                                fmt = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I",
+                                       5: "i", 6: "f", 7: "B", 10: "Q",
+                                       11: "q", 12: "d"}[atype]
+                                raw = fh.read(int(alen) * size)
+                                values = list(struct.unpack("<" + fmt * int(alen), raw))
+                                val = ([bool(item) for item in values]
+                                       if atype == 7 else values)
+                            else:
+                                fh.read(int(alen) * size)
+                                val = f"<array:{alen}>"
                     elif ktype == 10:
                         val = struct.unpack("<Q", fh.read(8))[0]
                     elif ktype == 11:
@@ -410,8 +431,12 @@ def _read_gguf_metadata(path: Path) -> dict:
                         or key.endswith(".attention.sliding_window")
                         or key.endswith(".attention.sliding_window_pattern")):
                     out[key] = int(val)
-                elif isinstance(val, list) and key.endswith(".attention.layer_types"):
-                    out[key] = val
+                elif isinstance(val, list) and key.endswith(_PER_LAYER_INT_ARRAYS):
+                    if all(isinstance(item, str) for item in val):
+                        out[key] = list(val)
+                    else:
+                        out[key] = [bool(item) if isinstance(item, bool)
+                                    else int(item) for item in val]
                 # Keep reading until the fit-relevant keys are present, not
                 # just the hover ones (block_count/head counts often come
                 # later). The attention plan needs one more: layer_types
@@ -521,6 +546,17 @@ def _kv_bytes_per_element(kv_cache_type: Optional[str]) -> float:
     )
 
 
+def _meta_first_sequence(meta: dict, suffix: str) -> Optional[list]:
+    """First ``<arch><suffix>`` array in ``meta``, or None when it is scalar."""
+    for key, value in meta.items():
+        if not key.endswith(suffix):
+            continue
+        if isinstance(value, (list, tuple)):
+            return list(value)
+        return None
+    return None
+
+
 def _meta_first_int(meta: dict, suffix: str) -> Optional[int]:
     """First ``<arch><suffix>`` value in ``meta`` that parses as an int."""
     for key, value in meta.items():
@@ -578,11 +614,26 @@ class KVEstimate:
     val_len: int
     architecture: Optional[str] = None
     layer_types: tuple = ()
+    #: Per-layer KV head counts.  Empty means "every layer that carries a cache
+    #: uses the scalar ``kv_heads``".  LFM2/LFM3 write ``head_count_kv`` as an
+    #: array with 0 for shortconv layers, so the cache is neither dense nor
+    #: uniformly hybrid: only the nonzero layers hold KV.
+    kv_heads_per_layer: tuple = ()
 
     @property
     def elements_per_layer(self) -> int:
         """Cached scalars per token per layer (K and V together)."""
         return self.kv_heads * (self.key_len + self.val_len)
+
+    def _head_count(self, index: int) -> int:
+        if self.kv_heads_per_layer and index < len(self.kv_heads_per_layer):
+            return int(self.kv_heads_per_layer[index])
+        return int(self.kv_heads)
+
+    def _label(self, index: int) -> str:
+        if self.layer_types and index < len(self.layer_types):
+            return str(self.layer_types[index]).strip().lower()
+        return ""
 
     def bytes_per_token(self, kv_cache_type: str = "f16") -> float:
         """Marginal bytes the cache grows by for one more token.
@@ -592,7 +643,19 @@ class KVEstimate:
         q8_0 for the 27B hybrid, versus 256/136 KiB for the all-layers
         assumption.
         """
-        return self.full_layers * self.elements_per_layer * _kv_bytes_per_element(kv_cache_type)
+        if not self.kv_heads_per_layer:
+            return self.full_layers * self.elements_per_layer * _kv_bytes_per_element(
+                kv_cache_type)
+        per_element = (self.key_len + self.val_len) * _kv_bytes_per_element(
+            kv_cache_type)
+        total = 0.0
+        for index in range(self.n_layers):
+            heads = self._head_count(index)
+            label = self._label(index)
+            if heads > 0 and label not in _LINEAR_ATTENTION_LABELS \
+                    and label not in _SLIDING_ATTENTION_LABELS:
+                total += heads * per_element
+        return total
 
     def bytes_at(self, ctx_size: int, kv_cache_type: str = "f16") -> float:
         """Total KV bytes at a fully-filled ``ctx_size`` window.
@@ -600,6 +663,23 @@ class KVEstimate:
         Sliding layers saturate at ``sliding_window``; linear layers are
         excluded entirely (constant state, not a per-token cache).
         """
+        if self.kv_heads_per_layer:
+            per_element = (self.key_len + self.val_len) * _kv_bytes_per_element(
+                kv_cache_type)
+            ctx = max(0, int(ctx_size))
+            total = 0.0
+            for index in range(self.n_layers):
+                heads = self._head_count(index)
+                if heads <= 0:
+                    continue
+                label = self._label(index)
+                if label in _LINEAR_ATTENTION_LABELS:
+                    continue
+                limit = ctx
+                if label in _SLIDING_ATTENTION_LABELS:
+                    limit = min(ctx, max(0, self.sliding_window))
+                total += heads * per_element * limit
+            return total
         ctx = max(0, int(ctx_size))
         per_layer = self.elements_per_layer * _kv_bytes_per_element(kv_cache_type)
         growing = self.full_layers * ctx
@@ -682,6 +762,15 @@ def attention_kv_estimate(model_path=None, *, gguf_meta: Optional[dict] = None,
     head = _meta_first_int(meta, ".attention.head_count")
     emb = _meta_first_int(meta, ".embedding_length")
     kv_heads = _meta_first_int(meta, ".attention.head_count_kv")
+    kv_sequence = _meta_first_sequence(meta, ".attention.head_count_kv")
+    kv_per_layer: list[int] = []
+    if n_layers and kv_sequence and any(int(item) > 0 for item in kv_sequence):
+        kv_per_layer = [max(0, int(item)) for item in kv_sequence[:n_layers]]
+        # A truncated header still leaves layers unclassified.  Charge the
+        # remainder at the widest observed attention layer rather than
+        # under-reserving the cache.
+        kv_per_layer += [max(kv_per_layer)] * (n_layers - len(kv_per_layer))
+        kv_heads = max(kv_per_layer)
     key_len = _meta_first_int(meta, ".attention.key_length")
     val_len = _meta_first_int(meta, ".attention.value_length")
     if not n_layers or not kv_heads:
@@ -703,13 +792,36 @@ def attention_kv_estimate(model_path=None, *, gguf_meta: Optional[dict] = None,
 
     window = _meta_first_int(meta, ".attention.sliding_window") or 0
     pattern = _meta_first_int(meta, ".attention.sliding_window_pattern") or 0
+    pattern_sequence = _meta_first_sequence(
+        meta, ".attention.sliding_window_pattern")
     labels = _meta_layer_types(meta)
     arch_key = str(
         meta.get("architecture") or meta.get("general.architecture") or ""
     ).lower()
 
     full = sliding = linear = 0
-    if labels:
+    if kv_per_layer:
+        # LFM2/LFM3: a 0 in head_count_kv marks a shortconv/recurrent layer,
+        # and >0 an attention layer.  sliding_window_pattern (one bool per
+        # layer) says which attention layers are window-bounded.
+        layer_labels: list[str] = []
+        for index, heads in enumerate(kv_per_layer):
+            if heads <= 0:
+                linear += 1
+                layer_labels.append("linear_attention")
+                continue
+            is_sliding = bool(pattern_sequence[index]) \
+                if pattern_sequence and index < len(pattern_sequence) \
+                else bool(window > 0 and not pattern)
+            if is_sliding:
+                sliding += 1
+                layer_labels.append("sliding_attention")
+            else:
+                full += 1
+                layer_labels.append("full_attention")
+        if not labels:
+            labels = layer_labels
+    elif labels:
         for label in labels:
             if label in _LINEAR_ATTENTION_LABELS:
                 linear += 1
@@ -754,6 +866,7 @@ def attention_kv_estimate(model_path=None, *, gguf_meta: Optional[dict] = None,
         val_len=val_len,
         architecture=meta.get("architecture") or meta.get("general.architecture"),
         layer_types=tuple(labels),
+        kv_heads_per_layer=tuple(kv_per_layer),
     )
 
 
@@ -1072,6 +1185,20 @@ def competing_gpu_processes() -> list[dict]:
         except Exception:  # noqa: BLE001 - process vanished
             continue
     return out
+
+
+_REASONING_FLAGS = ("--reasoning", "-rea", "--reasoning-format",
+                    "--chat-template-kwargs")
+
+
+def _reasoning_flag_supplied(extra_args: Optional[list[str]]) -> bool:
+    """True when the caller already chose a reasoning mode for this launch."""
+    for arg in extra_args or []:
+        text = str(arg)
+        if text in _REASONING_FLAGS or text.startswith(
+                tuple(flag + "=" for flag in _REASONING_FLAGS)):
+            return True
+    return False
 
 
 def launch_extra_args(load_options: dict) -> list[str]:
@@ -1596,6 +1723,15 @@ class LlamaServerManager:
                 cmd += ["--pooling", pooling]
         if mmproj:
             cmd += ["--mmproj", mmproj]
+        if resolved is not None and not _reasoning_flag_supplied(extra_args):
+            # LFM2/LFM3-family templates default to thinking on, and llama.cpp
+            # then returns the whole answer in ``reasoning_content`` with an
+            # empty ``content``.  The Hive roster was trained with thinking off,
+            # so turn it off at the server (not only for the ``lfm3`` backend
+            # alias): the same GGUF is served through vulkan/rocm/cpu.
+            arch = str(_read_gguf_metadata(resolved).get("architecture") or "")
+            if arch.lower().startswith("lfm"):
+                cmd += ["--reasoning", "off"]
         if (backend or "").strip().lower() == "scion" and not any(
                 str(a).startswith("--skip-chat-parsing") for a in (extra_args or [])):
             # the Scion fork parses the reply with its structured-output

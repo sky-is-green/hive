@@ -98,6 +98,20 @@ tools/backends/rocm/llama-server      # the prism build (scripts/install_amd_eng
 stacks/prism*.json                    # "backend": "rocm" tiers
 ```
 
+Special builds declared in `tools/backends/manifest.json`:
+
+| backend | binary_dir | accelerators | purpose |
+|---|---|---|---|
+| `lfm3` | `tools/backends/lfm3` | amd, nvidia, intel | LFM3/d1 build (Vulkan b11960) |
+| `scion` | `tools/backends/scion` | amd, nvidia | ternary PQ2_0 + draft-MTP fork |
+| `qwen4` | `tools/backends/qwen4` | amd | Qwen4 compact PLE, patched HIP llama-server |
+
+`qwen4` is a bring-your-own binary: place the lane's patched
+`llama-server` in `tools/backends/qwen4/` and select it with
+`backend: "qwen4"` (or `hive serve --backend qwen4`). It has no downloadable
+release asset on purpose — the compact PLE engine is not a stock llama.cpp
+build.
+
 ## Install / use
 
 ```sh
