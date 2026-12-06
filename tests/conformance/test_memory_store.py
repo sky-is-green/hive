@@ -7,7 +7,6 @@ comb, drift, dedup and assembly remain Python.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import math
 import os
@@ -20,11 +19,6 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 SPLINTER = REPO / "splinter" / "splinter"
 DEFAULT_MEMORY = REPO / "rust" / "target" / "debug" / "hive-memory"
-
-needs_sentence_transformers = pytest.mark.skipif(
-    importlib.util.find_spec("sentence_transformers") is None,
-    reason="sentence-transformers is not installed")
-
 
 def _binary(name: str) -> Path:
     raw = os.environ.get(f"HIVE_{name.upper()}_BIN")
@@ -77,13 +71,12 @@ def test_store_add_dedup_and_eviction_match_python(tmp_path):
     assert _normalize_store(rust_store) == _normalize_store(python_store.to_dict())
 
 
-@needs_sentence_transformers
-def test_decay_retrieval_matches_python(tmp_path):
+def test_decay_retrieval_matches_python(tmp_path, native_encoder):
     if str(SPLINTER) not in sys.path:
         sys.path.insert(0, str(SPLINTER))
     from retention.decay import DecayMatrix
     from retention.store import ContextStore
-    from sieve.ultra_small import UltraSmallDrone
+    from sieve.rust_encoder import RustEncoderDrone
 
     chunks = [
         "the retention store keeps chunks with decay metadata",
@@ -99,7 +92,9 @@ def test_decay_retrieval_matches_python(tmp_path):
     python_store = ContextStore(sanitize=False, ingest_block_prefixes=[])
     for turn, content in zip(turns, chunks):
         python_store.add_chunk(turn, content)
-    drone = UltraSmallDrone(confidence_mode="off", vocab_boost=0.0)
+    drone = RustEncoderDrone(
+        base_url=native_encoder, confidence_mode="off", vocab_boost=0.0
+    )
     scores = drone.score(query, chunks)
     raw = {chunk.id: score.relevance_score for chunk, score in zip(python_store.chunks.values(), scores)}
     effective = DecayMatrix().apply(
@@ -163,13 +158,14 @@ def _fixture_chunks():
     return list(store.chunks.values())
 
 
-@needs_sentence_transformers
-def test_deduplication_matches_python(tmp_path):
+def test_deduplication_matches_python(tmp_path, native_encoder):
     from membrane.dedup import ContextDeduplicator
-    from sieve.ultra_small import UltraSmallDrone
+    from sieve.rust_encoder import RustEncoderDrone
 
     chunks = _fixture_chunks()
-    drone = UltraSmallDrone(confidence_mode="off", vocab_boost=0.0)
+    drone = RustEncoderDrone(
+        base_url=native_encoder, confidence_mode="off", vocab_boost=0.0
+    )
     embeddings = {chunk.id: drone.embed(chunk.content) for chunk in chunks}
     python_survivors, python_refresh = ContextDeduplicator(threshold=0.92).deduplicate(
         chunks, embeddings
@@ -217,13 +213,14 @@ def test_deduplication_matches_python(tmp_path):
     }
 
 
-@needs_sentence_transformers
-def test_topic_drift_matches_python(tmp_path):
+def test_topic_drift_matches_python(tmp_path, native_encoder):
     from membrane.drift import TopicDriftDetector
-    from sieve.ultra_small import UltraSmallDrone
+    from sieve.rust_encoder import RustEncoderDrone
 
     chunks = _fixture_chunks()
-    drone = UltraSmallDrone(confidence_mode="off", vocab_boost=0.0)
+    drone = RustEncoderDrone(
+        base_url=native_encoder, confidence_mode="off", vocab_boost=0.0
+    )
     expected = TopicDriftDetector(embed_fn=drone.embed, threshold=0.6).check(
         chunks[-3:], chunks, drone
     )
@@ -258,13 +255,12 @@ def test_topic_drift_matches_python(tmp_path):
     assert math.isclose(payload["drift_score"], expected.drift_score, rel_tol=1e-5)
 
 
-@needs_sentence_transformers
-def test_remembrance_pass_matches_python(tmp_path):
+def test_remembrance_pass_matches_python(tmp_path, native_encoder):
     if str(SPLINTER) not in sys.path:
         sys.path.insert(0, str(SPLINTER))
     from retention.remembrance import RemembrancePass
     from retention.store import ContextStore
-    from sieve.ultra_small import UltraSmallDrone
+    from sieve.rust_encoder import RustEncoderDrone
     from sieve.vocabulary import Vocabulary
 
     contents = [
@@ -277,7 +273,9 @@ def test_remembrance_pass_matches_python(tmp_path):
     for turn, content in enumerate(contents, 1):
         store.add_chunk(turn, content)
     candidates = list(store.chunks.values())
-    drone = UltraSmallDrone(confidence_mode="off", vocab_boost=0.0)
+    drone = RustEncoderDrone(
+        base_url=native_encoder, confidence_mode="off", vocab_boost=0.0
+    )
     vocab = Vocabulary.load("code", "general")
     expected = RemembrancePass(vocab).process(candidates, topic, drone)
 
@@ -323,8 +321,7 @@ def test_remembrance_pass_matches_python(tmp_path):
             assert math.isclose(rust["new_decay"], python.new_decay)
 
 
-@needs_sentence_transformers
-def test_context_assembly_matches_python(tmp_path):
+def test_context_assembly_matches_python(tmp_path, native_encoder):
     if str(SPLINTER) not in sys.path:
         sys.path.insert(0, str(SPLINTER))
     from cortex.routing import RoutingDecision
@@ -333,7 +330,7 @@ def test_context_assembly_matches_python(tmp_path):
     from membrane.dedup import ContextDeduplicator
     from membrane.drift import TopicDriftDetector
     from retention.store import ContextStore
-    from sieve.ultra_small import UltraSmallDrone
+    from sieve.rust_encoder import RustEncoderDrone
     from sieve.vocabulary import Vocabulary
 
     chunks = _fixture_chunks()
@@ -344,7 +341,9 @@ def test_context_assembly_matches_python(tmp_path):
         def route(self, _query, _history=None):
             return RoutingDecision("ultra_small", 1.0, "fixture")
 
-    drone = UltraSmallDrone(confidence_mode="off", vocab_boost=0.0)
+    drone = RustEncoderDrone(
+        base_url=native_encoder, confidence_mode="off", vocab_boost=0.0
+    )
     vocab = Vocabulary.load("code", "general")
     store = ContextStore(
         embed_fn=drone.embed, sanitize=False, ingest_block_prefixes=[]
@@ -477,8 +476,7 @@ def test_hygiene_matches_python():
             )
 
 
-@needs_sentence_transformers
-def test_long_conversation_replay_matches_python(tmp_path):
+def test_long_conversation_replay_matches_python(tmp_path, native_encoder):
     """Replay real fixture turns through Python and native assembly."""
     if str(SPLINTER) not in sys.path:
         sys.path.insert(0, str(SPLINTER))
@@ -488,13 +486,15 @@ def test_long_conversation_replay_matches_python(tmp_path):
     from membrane.dedup import ContextDeduplicator
     from membrane.drift import TopicDriftDetector
     from retention.store import ContextStore
-    from sieve.ultra_small import UltraSmallDrone
+    from sieve.rust_encoder import RustEncoderDrone
     from sieve.vocabulary import Vocabulary
 
     fixture = REPO / "tests" / "fixtures" / "generated" / "long_001.json"
     data = json.loads(fixture.read_text())
     turns = data["turns"][:30]
-    drone = UltraSmallDrone(confidence_mode="off", vocab_boost=0.0)
+    drone = RustEncoderDrone(
+        base_url=native_encoder, confidence_mode="off", vocab_boost=0.0
+    )
     vocab = Vocabulary.load("code", "general")
     store = ContextStore(
         embed_fn=drone.embed, sanitize=False, ingest_block_prefixes=[]

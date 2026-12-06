@@ -25,22 +25,23 @@ Extra arguments go to pytest, e.g. `scripts/test-suite.sh serving -k residency -
 ## Groups
 
 Markers are assigned automatically from the test-file stem in
-`tests/conftest.py`; every collected test has exactly one area marker.
-`pytest -m serving` works directly too.  Current collection:
+`tests/_groups.py` (applied by the root `conftest.py`); every collected test
+has exactly one area marker. `pytest -m serving` works directly too.  Current
+collection:
 
 | Group | Tests |
 |---|---:|
 | core | 357 |
-| serving | 477 |
+| serving | 479 |
 | agent | 217 |
 | memory | 218 |
-| cascade | 281 |
+| cascade | 285 |
 | ui | 106 |
 | platform | 44 |
 | research | 61 |
 | conformance | 100 |
 
-`fast` collects 1586 unit/integration tests after excluding slow/live/optional.
+`fast` collects 1588 unit/integration tests after excluding slow/live/optional.
 
 ## Environment
 
@@ -51,6 +52,8 @@ reason instead of failing:
 - `torch` — encoder finetuning, DeepInfer overlay, P5 smoke;
 - `tokenizers` — exact tokenizer tests;
 - `sentence-transformers` — Python/Rust memory parity;
+- Rust binaries (`hive`, `hive-daemon`, `hive-memory`, `hive-encoder`) —
+  CLI/daemon/encoder conformance;
 - `setuptools` — repository layout packaging check;
 - real model/artifact fixtures — r2 heads, Bonsai J-Bench, Qwen3.8 GGUF.
 
@@ -60,10 +63,12 @@ use `pytest.importorskip` or a marked skip with the dependency named.
 
 ## Current baseline
 
-- Full unit suite locally: **1579 passed, 45 skipped, 0 failed**.
-- Full unit + integration locally: **1704 passed, 58 skipped, 0 failed**.
-- Per-area runs are green; conformance is 100 skipped without the Rust
-  binaries and sentence-transformers.
+- Full unit suite locally: **1585 passed, 45 skipped, 0 failed**.
+- Full unit + integration locally: **1710 passed, 58 skipped, 0 failed**.
+- Conformance locally with the Rust binaries built: **81 passed, 19 skipped,
+  0 failed**. The skips are the explicit live-engine/Hugging Face opt-ins (17)
+  and the sentence-transformers encoder oracle (2); CI installs torch and runs
+  the same tree.
 - Static audit: `scripts/test_audit.py` reports **0 findings** (no
   assertion-free, placeholder, empty, weak-only, or broad-`Exception` tests).
 

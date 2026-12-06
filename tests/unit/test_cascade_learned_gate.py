@@ -212,6 +212,128 @@ def test_expected_layers_constant_matches_the_extraction_json():
 
 
 # --------------------------------------------------------------------------
+# synthetic heads: the head math is testable without the committed artifacts
+# --------------------------------------------------------------------------
+
+def _synthetic_ridge(path) -> None:
+    np.savez(
+        path,
+        **{
+            "ridge_L0.75_w": np.array([1.0, -2.0, 0.5]),
+            "ridge_L0.75_mu": np.array([0.5, 1.0, -1.0]),
+            "ridge_L0.75_sd": np.array([2.0, 1.0, 0.5]),
+            "ridge_L0.75_bias": np.array(0.25),
+            "ridge_L0.75_platt": np.array([1.5, -0.5]),
+        },
+    )
+
+
+def test_synthetic_ridge_head_matches_the_frozen_formula(tmp_path):
+    path = tmp_path / "synthetic-ridge.npz"
+    _synthetic_ridge(path)
+    head = ReadoutHead("L0.75", path)
+    state = np.array([1.0, 2.0, 3.0])
+    standardized = (
+        state - np.array([0.5, 1.0, -1.0])
+    ) / np.array([2.0, 1.0, 0.5])
+    logit = 1.5 * (standardized @ np.array([1.0, -2.0, 0.5]) + 0.25) - 0.5
+    expected = 1.0 / (1.0 + np.exp(-logit))
+
+    assert head.kind == "ridge"
+    assert head.inputs == ("L0.75",)
+    assert head.score({"L0.75": state}) == pytest.approx(float(expected))
+    with pytest.raises(KeyError, match="needs decision state"):
+        head.score({"L0.5": state})
+
+
+def test_synthetic_concat_head_uses_all_three_states_in_order(tmp_path):
+    path = tmp_path / "synthetic-concat.npz"
+    weights = np.arange(9, dtype=np.float64) / 10.0
+    np.savez(
+        path,
+        ridge_concat_w=weights,
+        ridge_concat_mu=np.zeros(9),
+        ridge_concat_sd=np.ones(9),
+        ridge_concat_bias=np.array(-0.5),
+        ridge_concat_platt=np.array([2.0, 0.25]),
+    )
+    head = ReadoutHead("ridge-concat", path)
+    states = {
+        "L0.5": np.array([1.0, 2.0, 3.0]),
+        "L0.75": np.array([4.0, 5.0, 6.0]),
+        "L1": np.array([7.0, 8.0, 9.0]),
+    }
+    x = np.concatenate([states[label] for label in STATE_LABELS])
+    logit = 2.0 * (x @ weights - 0.5) + 0.25
+    expected = 1.0 / (1.0 + np.exp(-logit))
+
+    assert head.concat is True
+    assert head.score(states) == pytest.approx(float(expected))
+    with pytest.raises(KeyError, match="needs decision state"):
+        head.score({"L0.5": states["L0.5"], "L0.75": states["L0.75"]})
+
+
+def test_synthetic_mlp_head_matches_the_relu_formula(tmp_path):
+    path = tmp_path / "synthetic-mlp.npz"
+    w0 = np.array([[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                   [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]])
+    b0 = np.array([0.5, -0.5])
+    w2 = np.array([[2.0, -1.0]])
+    b2 = np.array([0.25])
+    np.savez(
+        path,
+        mlp_mu=np.zeros(9),
+        mlp_sd=np.ones(9),
+        **{
+            "mlp_0.weight": w0,
+            "mlp_0.bias": b0,
+            "mlp_2.weight": w2,
+            "mlp_2.bias": b2,
+        },
+    )
+    head = ReadoutHead("mlp-concat", path)
+    states = {
+        "L0.5": np.array([1.0, 0.0, 0.0]),
+        "L0.75": np.array([2.0, 0.0, 0.0]),
+        "L1": np.array([0.0, 3.0, 0.0]),
+    }
+    x = np.concatenate([states[label] for label in STATE_LABELS])
+    hidden = np.maximum(x @ w0.T + b0, 0.0)
+    logit = float((hidden @ w2.T + b2).item())
+    expected = 1.0 / (1.0 + np.exp(-logit))
+
+    assert head.kind == "mlp"
+    assert head.score(states) == pytest.approx(expected)
+
+
+def test_the_scorer_seam_is_deterministic_and_reports_ms(tmp_path):
+    path = tmp_path / "synthetic-gate.npz"
+    np.savez(
+        path,
+        **{
+            "ridge_L0.75_w": np.array([1.0, 0.0, 0.0]),
+            "ridge_L0.75_mu": np.zeros(3),
+            "ridge_L0.75_sd": np.ones(3),
+            "ridge_L0.75_bias": np.array(-2.0),
+            "ridge_L0.75_platt": np.array([1.0, 0.0]),
+        },
+    )
+    gate = LearnedGate(
+        head="L0.75",
+        head_path=path,
+        states=lambda _question, _candidate: {
+            "L0.75": np.array([1.0, 0.0, 0.0])
+        },
+    )
+    p1, ms1 = gate.score("q", "candidate")
+    p2, ms2 = gate.score("q", "candidate")
+
+    assert p1 == p2 == pytest.approx(1.0 / (1.0 + np.exp(1.0)))
+    assert p1 < THRESHOLD  # the frozen cut fires this synthetic item
+    assert ms1 >= 0.0 and ms2 >= 0.0
+
+
+# --------------------------------------------------------------------------
 # the live cross-check (opt-in; loads the backbone on CPU)
 # --------------------------------------------------------------------------
 

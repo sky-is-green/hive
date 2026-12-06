@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import struct
 import subprocess
 import sys
+import time
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -29,6 +32,56 @@ def rust_bin() -> Path:
             f"Rust binary not built at {binary}; run `cargo build --manifest-path rust/Cargo.toml`"
         )
     return binary
+
+
+@pytest.fixture
+def native_encoder() -> str:
+    """A live ``hive-encoder serve`` URL, or skip when the binary is absent."""
+    raw = os.environ.get("HIVE_ENCODER_BIN")
+    binary = (
+        Path(raw).expanduser()
+        if raw
+        else REPO / "rust" / "target" / "debug" / "hive-encoder"
+    )
+    if not binary.is_file():
+        pytest.skip(f"hive-encoder not built at {binary}")
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = int(sock.getsockname()[1])
+    process = subprocess.Popen(
+        [str(binary), "serve", "--host", "127.0.0.1", "--port", str(port)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        if process.poll() is not None:
+            stderr = process.stderr.read() if process.stderr else ""
+            if "no cached" in stderr or "HIVE_ENCODER_DIR" in stderr:
+                pytest.skip(f"hive-encoder model unavailable: {stderr.strip()}")
+            raise AssertionError(f"hive-encoder exited during startup: {stderr}")
+        try:
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/health", timeout=0.5
+            ) as response:
+                if response.status == 200:
+                    break
+        except OSError:
+            time.sleep(0.05)
+    else:
+        process.kill()
+        raise AssertionError("hive-encoder did not become ready")
+    try:
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=10)
 
 
 @pytest.fixture

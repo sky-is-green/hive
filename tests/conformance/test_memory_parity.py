@@ -7,19 +7,13 @@ the assembled context.
 
 from __future__ import annotations
 
-import os
-import socket
-import subprocess
 import sys
-import time
-import urllib.request
 from pathlib import Path
 
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SPLINTER = REPO / "splinter" / "splinter"
-DEFAULT_ENCODER = REPO / "rust" / "target" / "debug" / "hive-encoder"
 
 CHUNKS = [
     (1, "The retention store keeps chunks with decay metadata and a content fingerprint."),
@@ -32,44 +26,6 @@ CHUNKS = [
     (8, "Quantization trades precision for memory bandwidth."),
 ]
 QUERY = "how does the retention store decay chunks?"
-
-
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
-def _encoder_bin() -> Path:
-    raw = os.environ.get("HIVE_ENCODER_BIN")
-    binary = Path(raw).expanduser() if raw else DEFAULT_ENCODER
-    if not binary.is_file():
-        pytest.skip("hive-encoder not built; run `cargo build -p hive-encoder`")
-    return binary
-
-
-def _start_encoder(binary: Path) -> tuple[subprocess.Popen, int]:
-    port = _free_port()
-    process = subprocess.Popen(
-        [str(binary), "serve", "--host", "127.0.0.1", "--port", str(port)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    deadline = time.time() + 20
-    while time.time() < deadline:
-        if process.poll() is not None:
-            raise AssertionError(process.stderr.read() if process.stderr else "encoder exited")
-        try:
-            with urllib.request.urlopen(
-                f"http://127.0.0.1:{port}/health", timeout=0.5
-            ) as response:
-                if response.status == 200:
-                    return process, port
-        except OSError:
-            time.sleep(0.05)
-    process.kill()
-    raise AssertionError("encoder service did not become ready")
 
 
 def _run(drone):
@@ -95,7 +51,14 @@ def _run(drone):
     }
 
 
-def test_memory_pipeline_is_identical_with_the_native_encoder():
+def test_memory_pipeline_is_identical_with_the_native_encoder(native_encoder):
+    # This is the encoder-swap oracle: the baseline must be the real
+    # sentence-transformers drone. Without torch/ST the daemon parity tests
+    # still cover the memory backend using the native encoder on both sides.
+    pytest.importorskip(
+        "sentence_transformers",
+        reason="sentence-transformers is the Python encoder oracle",
+    )
     if str(SPLINTER) not in sys.path:
         sys.path.insert(0, str(SPLINTER))
     try:
@@ -104,17 +67,9 @@ def test_memory_pipeline_is_identical_with_the_native_encoder():
     except Exception as error:  # noqa: BLE001 - optional oracle
         pytest.skip(f"memory modules unavailable: {error}")
 
-    binary = _encoder_bin()
-    process, port = _start_encoder(binary)
-    try:
-        python_result = _run(UltraSmallDrone(confidence_mode="off"))
-        rust_result = _run(
-            RustEncoderDrone(
-                base_url=f"http://127.0.0.1:{port}", confidence_mode="off"
-            )
-        )
-    finally:
-        process.terminate()
-        process.wait(timeout=10)
+    python_result = _run(UltraSmallDrone(confidence_mode="off"))
+    rust_result = _run(
+        RustEncoderDrone(base_url=native_encoder, confidence_mode="off")
+    )
 
     assert rust_result == python_result

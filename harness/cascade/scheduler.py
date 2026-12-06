@@ -241,10 +241,11 @@ def plan_request(
 ) -> Plan:
     """Choose a path for ``route`` and return the expected-cost plan.
 
-    When ``quality`` is provided (the oracle's per-path metric), paths below
-    ``Policy.quality_target`` are dropped before choosing the cheapest
-    expected cost; otherwise the route table's first path is the choice and
-    the scheduler only prices the escalation.
+    Candidates are the paths registered for the bucket (normally one, the
+    route-table entry). When ``quality`` is provided (the oracle's per-path
+    metric), paths below ``Policy.quality_target`` are dropped before choosing
+    the cheapest expected cost; if every path misses the target, the cheapest
+    still wins so the planner never returns an empty plan.
     """
     active_model = model or LatencyModel.from_brief()
     active_policy = policy or Policy()

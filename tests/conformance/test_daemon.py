@@ -1987,7 +1987,7 @@ def test_daemon_memory_api(tmp_path):
             process.wait(timeout=10)
 
 
-def test_live_native_memory_matches_a_python_conversation(tmp_path):
+def test_live_native_memory_matches_a_python_conversation(tmp_path, native_encoder):
     encoder = REPO / "rust" / "target" / "debug" / "hive-encoder"
     if not encoder.is_file():
         pytest.skip("hive-encoder is not built")
@@ -1996,7 +1996,7 @@ def test_live_native_memory_matches_a_python_conversation(tmp_path):
     try:
         from cortex.config import SplinterConfig
         from cortex.splinter import Splinter
-        from sieve.ultra_small import UltraSmallDrone
+        from sieve.rust_encoder import RustEncoderDrone
     except Exception as error:  # noqa: BLE001
         pytest.skip(f"memory modules unavailable: {error}")
 
@@ -2008,6 +2008,9 @@ def test_live_native_memory_matches_a_python_conversation(tmp_path):
         "what does the router do below the confidence threshold?",
     ]
 
+    # Both turns use the same native encoder, so this comparison isolates the
+    # memory backend. The sentence-transformers swap is covered separately in
+    # test_memory_parity.py, where that oracle is available.
     def run(native: bool, base_url: str = "") -> list[dict]:
         if native:
             os.environ["HIVE_MEMORY_BACKEND"] = "rust"
@@ -2023,7 +2026,9 @@ def test_live_native_memory_matches_a_python_conversation(tmp_path):
         )
         splinter = Splinter(
             config=config,
-            ultra=UltraSmallDrone(confidence_mode="off", vocab_boost=0.0),
+            ultra=RustEncoderDrone(
+                base_url=native_encoder, confidence_mode="off", vocab_boost=0.0
+            ),
             backend=None,
         )
         rows = []
@@ -2062,7 +2067,7 @@ def test_live_native_memory_matches_a_python_conversation(tmp_path):
         os.environ.pop("HIVE_MEMORY_URL", None)
 
 
-def test_daemon_memory_comb_and_remembrance_match_python(tmp_path):
+def test_daemon_memory_comb_and_remembrance_match_python(tmp_path, native_encoder):
     encoder = REPO / "rust" / "target" / "debug" / "hive-encoder"
     if not encoder.is_file():
         pytest.skip("hive-encoder is not built")
@@ -2076,10 +2081,14 @@ def test_daemon_memory_comb_and_remembrance_match_python(tmp_path):
     from membrane.drift import TopicDriftDetector
     from retention.comb import CombRecord
     from retention.store import ContextStore
-    from sieve.ultra_small import UltraSmallDrone
+    from sieve.rust_encoder import RustEncoderDrone
     from sieve.vocabulary import Vocabulary
 
-    drone = UltraSmallDrone(confidence_mode="off", vocab_boost=0.15)
+    # The daemon and the Python reference must embed with the same model; the
+    # fixture encoder gives the reference the native vectors without torch.
+    drone = RustEncoderDrone(
+        base_url=native_encoder, confidence_mode="off", vocab_boost=0.15
+    )
     vocab = Vocabulary.load("code", "general")
     texts = [
         "the retention store keeps chunks with decay metadata",
@@ -2227,7 +2236,7 @@ def test_daemon_memory_comb_and_remembrance_match_python(tmp_path):
             process.wait(timeout=10)
 
 
-def test_live_native_memory_comb_matches_python(tmp_path):
+def test_live_native_memory_comb_matches_python(tmp_path, native_encoder):
     encoder = REPO / "rust" / "target" / "debug" / "hive-encoder"
     if not encoder.is_file():
         pytest.skip("hive-encoder is not built")
@@ -2237,7 +2246,7 @@ def test_live_native_memory_comb_matches_python(tmp_path):
     try:
         from cortex.config import SplinterConfig
         from cortex.splinter import Splinter
-        from sieve.ultra_small import UltraSmallDrone
+        from sieve.rust_encoder import RustEncoderDrone
     except Exception as error:  # noqa: BLE001
         pytest.skip(f"memory modules unavailable: {error}")
 
@@ -2250,6 +2259,8 @@ def test_live_native_memory_comb_matches_python(tmp_path):
         "what did we decide about Alembic migrations for the order schema?",
     ]
 
+    # Same encoder on both sides: this test is about the memory/comb backend,
+    # not the encoder swap (covered by test_memory_parity.py).
     def run(native: bool, comb_dir: Path, base_url: str = "") -> list[dict]:
         if native:
             os.environ["HIVE_MEMORY_BACKEND"] = "rust"
@@ -2268,7 +2279,9 @@ def test_live_native_memory_comb_matches_python(tmp_path):
         )
         splinter = Splinter(
             config=config,
-            ultra=UltraSmallDrone(confidence_mode="off", vocab_boost=0.0),
+            ultra=RustEncoderDrone(
+                base_url=native_encoder, confidence_mode="off", vocab_boost=0.0
+            ),
             backend=None,
         )
         rows = []
