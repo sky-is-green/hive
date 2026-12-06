@@ -30,13 +30,34 @@ without them, but terminal/subprocess tools need those scripts approved.
 ### Integration issue found
 
 Hive passes the generated stack profile to DSH through
-`DSH_CORDIS_CONFIG` (`harness/agent.py`). DSH 0.2.x does **not** consume that
-variable; it is not present in the installed packages, and the SDK test suite
-explicitly asserts it is unset. The generated routing profile therefore has to
-be injected as a real `--patch` (or written into the SDK profile), not an env
-var. Passing the same generated rows as `--patch` made tier routing and
-`initialize` work on both versions. This is a pre-existing seam bug, but it is
-the first thing to fix when touching the DSH pin.
+`DSH_CORDIS_CONFIG` (`harness/agent.py`). **DSH 0.2.1-rc.2, 0.2.2-rc.5, and
+0.2.3-alpha.4 all ignore it**; it is not present in any installed package.
+The DSH docs call this the removed “private direct-config carrier” and say it
+has no fallback parser.
+
+This is not a 0.2.2 change. DSH 0.2.x still uses Cordis; a profile is now a
+named composition of bundles plus ordered patch files. The supported layers
+are: profile bundles, profile `cordis.patch.yml`, home patch, then `--patch`
+overlays. Hive’s generated routing rows must be passed as a real `--patch`
+(or written into the profile), not an environment variable.
+
+`DSH_SESSION_ROOT` has the same problem: the profile owns persistence now
+(`session-persistence-jsonl` writes under `$DSH_HOME/sessions`), so Hive’s
+session-root env and its `harness_state/dsh_sessions` scans can diverge from
+where DSH actually writes.
+
+This seam has likely been inactive since the SDK re-base in `97faa37`
+(2026-10-20), which added the environment passthrough but did not move the
+generated config to `patches`. Evidence:
+
+- `dsh --dump-config` with `DSH_CORDIS_CONFIG` set: **0** occurrences of the
+  generated `tier-worker` route.
+- The same file passed as `--patch`: **1** occurrence, and SDK
+  `initialize(provider="tier-worker")` succeeds.
+
+Face chat still works because the base SDK profile mounts its own model
+adapter. Stack tier routing, `delegate_*` tools, and the `lsc-spawn` provider
+are the parts that silently do not mount.
 
 ## What is new
 
@@ -76,13 +97,17 @@ the first thing to fix when touching the DSH pin.
 
 ## Recommendation
 
-1. **Upgrade Hive to 0.2.2-rc.5 first**, on a branch, before any Lemonade work
-   that depends on delegation. It is the current stable channel, the hook and
-   SDK seams already pass, and it is a much smaller migration than 0.2.3.
-2. Fix the profile seam as part of that upgrade: pass the generated routing
-   rows as `--patch`, and drop `DSH_CORDIS_CONFIG` from the runtime env.
+1. **Fix the profile seam first, against the current 0.2.1 pin.** Pass the
+   generated routing rows as `--patch`, drop `DSH_CORDIS_CONFIG`, and decide
+   whether Hive’s session root becomes a `session-persistence-jsonl` patch row
+   or moves to `$DSH_HOME/sessions`. This proves the seam without mixing in a
+   version bump.
+2. **Then upgrade to 0.2.2-rc.5**, on a branch, before any Lemonade work that
+   depends on delegation. It is the current stable channel, the hook and SDK
+   seams already pass, and it is a much smaller migration than 0.2.3.
 3. Re-run the live approval test (approve/deny a side-effect tool) against
-   0.2.2, not just the import preflight.
+   0.2.2, not just the import preflight, and verify one real tier delegation
+   plus session resume across a runtime restart.
 4. **Do not jump to 0.2.3 yet.** Its Environment/SSH and MCP-on-demand features
    are attractive, but the tool/session API migration is large and the release
    is still alpha. Revisit when 0.2.3 reaches rc/stable.
