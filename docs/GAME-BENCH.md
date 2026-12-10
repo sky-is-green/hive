@@ -1,0 +1,36 @@
+# Game battery
+
+The game battery asks a model to build a playable browser game in one
+`index.html`, then checks it in Chromium. It is the interactive counterpart to
+the code and reasoning batteries: the artifact must load, accept input, change
+state, reset, and animate.
+
+The tasks live in [`experiments/game_bench/`](../experiments/game_bench/):
+
+| id | style |
+|---|---|
+| `brawler-1shot` | one-shot: one compact canvas example, then a full brawler |
+| `fighter-zero` | zero-shot stylised 1v1 fighter |
+| `platformer-zero` | zero-shot one-screen platformer |
+| `shmup-zero` | zero-shot vertical shooter |
+
+The page contract is `window.__hive` with `ready`, `reset()`, and `state()`.
+The reference run uses 128k context and a 96k completion budget per task; a
+24k budget was reasoning-bound and is recorded as a failed run.
+The checker drives real keyboard events and reads the state; it also fails a
+page that makes an external request or logs a page error.
+
+Run it with the Facet/Loom launcher:
+
+```bash
+scripts/run-game-bench.sh --out experiments/game_bench/results/my-run
+```
+
+Reference run: **4/4 tasks, 11/11 checks each** with Facet Qwen4 35B A4B.
+Playable gallery: [`experiments/game_bench/showcase/index.html`](../experiments/game_bench/showcase/index.html).
+
+The module README has the full contract, checks, and artifact layout:
+[`experiments/game_bench/README.md`](../experiments/game_bench/README.md).
+
+This is not an LLM-judge benchmark. The pass/fail is deterministic; the
+screenshots are for human review and for the model card.

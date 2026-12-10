@@ -1,0 +1,124 @@
+# Hive game battery
+
+A task battery for **single-file browser games**: the model gets one prompt,
+returns one `index.html`, and a real Chromium page checks the result. This is
+the visual/interactive counterpart to the text and code batteries — the
+artifact has to load, move, fight, reset, and animate, not just compile.
+
+## Tasks
+
+| id | prompt | style |
+|---|---|---|
+| `brawler-1shot` | side-scrolling 2D brawler, three enemies, combos, health, score | **one-shot**: one compact example in the prompt |
+| `fighter-zero` | stylised 1v1 fighter, rounds, timer, punch/kick/block, AI | zero-shot |
+| `platformer-zero` | one-screen platformer, coins, goal, lives, coyote time | zero-shot |
+| `shmup-zero` | vertical shooter, waves, power-up, lives, score | zero-shot |
+
+Each task is one attempt. The brawler's one-shot example is a minimal canvas
+skeleton with the required test API; the task is to turn it into a real game.
+The other three describe the game and the contract without an example.
+
+## Contract
+
+Every page exposes this before the first frame:
+
+```js
+window.__hive = {
+  ready: true,
+  reset() { /* restore initial state */ },
+  state() {
+    return {
+      phase, player: {x, y, hp, maxHp}, enemy: {x, y, hp, maxHp},
+      score, attacks, hits, gameOver
+      // platformer adds jumps, coins, coinsTotal
+      // shmup adds shots
+    };
+  }
+};
+```
+
+The prompts require a 960x540 2D canvas, inline CSS/JS, no external assets or
+network requests, and automatic start.
+
+## Checks
+
+`checker.py` launches headless Chromium, routes every request, and drives real
+keyboard events:
+
+- page loads with no page errors;
+- a 2D canvas exists at 960x540;
+- `window.__hive.ready` and `state()` are present;
+- the move key changes `player.x`;
+- the action key increments `attacks` / `shots` / `jumps`;
+- an attack lands (`hits` up, enemy HP down, or score up); for the platformer,
+  a jump changes `player.y`;
+- `reset()` restores HP and counters;
+- two frames differ (the game animates);
+- no external request is made.
+
+`passed` requires the core checks. `score` is the fraction of all checks that
+pass. The checker never raises for a bad game: missing API, syntax errors, and
+broken pages become recorded failures.
+
+## Budget
+
+Games are long generations. The reference run uses **128k context** and a
+**96k completion budget** per task, thinking high. A 24k budget was measured
+first and failed: the model spent the whole budget on reasoning and returned
+empty content on three of four tasks. That truncation is recorded as a
+failure, not silently retried.
+
+## Run
+
+```bash
+# starts Loom/Facet on :8080, 128k context, f16 KV, MTP n=2
+scripts/run-game-bench.sh --out experiments/game_bench/results/my-run
+
+# or against an already-running server
+hive-venv/bin/python -m experiments.game_bench.run \
+  --base-url http://127.0.0.1:8080/v1/chat/completions \
+  --out experiments/game_bench/results/my-run
+```
+
+Useful flags: `--tasks brawler-1shot,fighter-zero`, `--thinking off`,
+`--max-tokens`, `--temperature`, `--no-check`.
+
+## Artifacts
+
+Per run:
+
+```
+results/<run>/
+  report.json          # settings, per-task checks, usage, hashes
+  summary.md           # pass/score table
+  <task>/
+    index.html         # generated game
+    response.txt       # raw model response
+    reasoning.txt      # if the template returns it
+    checks.json        # checks + details
+    state-initial.json
+    state-final.json
+    screenshot.png
+    frame-a.png, frame-b.png
+```
+
+Generated HTML is ignored by git; copy a curated game into `showcase/` if it
+should be published.
+
+## Reference run
+
+Facet Qwen4 35B A4B on Loom v1.0.1, 128k context, 96k completion budget,
+thinking high: **4/4 tasks passed, 11/11 checks each**. The playable gallery is
+[`showcase/index.html`](showcase/index.html). The earlier 24k-budget run is
+preserved as a truncation finding in the results directory (three tasks
+returned no content; the fourth was cut off).
+
+## Notes
+
+- The checker uses Playwright's Chromium. Install with
+  `pip install 'hivebench[browser]'` and `python -m playwright install chromium`.
+- The browser is a plain headless context here, not the Studio's proxied
+  browser adapter: the page is a local `file://` artifact with no network.
+- The game tasks are intentionally small. They measure whether a model can
+  carry a coherent interactive state across a single long generation, not
+  whether it can reproduce a commercial game.

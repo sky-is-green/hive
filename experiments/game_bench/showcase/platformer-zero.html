@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FOUR SHADES - one screen platformer</title>
+<style>
+  html,body{margin:0;padding:0;background:#0b1a10;}
+  body{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;
+       font-family:"Courier New",monospace;color:#7fbf4a;}
+  #game{width:960px;height:540px;display:block;image-rendering:pixelated;
+        border:3px solid #2e6b3f;box-shadow:0 0 0 3px #0f2a1a,0 12px 34px rgba(0,0,0,.65);}
+  .cap{margin-top:12px;font-size:13px;letter-spacing:2px;}
+  .cap b{color:#d8f0a8;font-weight:normal;}
+</style>
+</head>
+<body>
+<canvas id="game" width="960" height="540"></canvas>
+<div class="cap"><b>A / D</b> or <b>ARROWS</b> move &middot; <b>SPACE</b> jump &middot; <b>R</b> restart</div>
+<script>
+(function(){
+'use strict';
+
+var W=960, H=540;
+var cv=document.getElementById('game');
+var ctx=cv.getContext('2d');
+ctx.imageSmoothingEnabled=false;
+
+/* four-shade Game Boy-ish palette */
+var S0='#0f2a1a', S1='#2e6b3f', S2='#7fbf4a', S3='#d8f0a8';
+
+/* physics */
+var PW=22, PH=30;
+var GRAV=2000, JUMPV=-650, MAXSP=280, ACC=1700, FRIC=2000;
+var COY=0.12, BUF=0.16;
+
+/* level */
+var SOLIDS=[
+  {x:0,   y:470, w:300, h:70},
+  {x:370, y:470, w:210, h:70},
+  {x:650, y:470, w:310, h:70},
+  {x:150, y:382, w:110, h:14},
+  {x:330, y:320, w:100, h:14},
+  {x:470, y:250, w:110, h:14},
+  {x:590, y:400, w:70,  h:14},
+  {x:650, y:300, w:120, h:14},
+  {x:760, y:390, w:110, h:14}
+];
+var DOOR={x:898,y:406,w:44,h:64};
+var START={x:40,y:440};
+var COINS=[{x:205,y:350},{x:380,y:288},{x:525,y:218},{x:710,y:268},{x:815,y:366}];
+for(var ci=0;ci<COINS.length;ci++){ COINS[ci].got=false; }
+
+/* state */
+var P={x:START.x,y:START.y,vx:0,vy:0,w:PW,h:PH,onGround:true,face:1,step:0,invul:0};
+var phase='play', gameOver=false;
+var coins=0, jumps=0, score=0, hp=3, elapsed=0, coy=0, buf=0;
+var msg='', msgT=0, lockT=0;
+var parts=[];
+var keys={left:false,right:false,jump:false};
+
+/* ---------- required test API (defined before the first frame) ---------- */
+window.__hive={
+  ready:true,
+  reset:function(){ resetGame(); },
+  state:function(){
+    return {
+      phase: phase,
+      player: { x:P.x, y:P.y, hp:hp, maxHp:3, onGround:P.onGround },
+      coins: coins,
+      coinsTotal: COINS.length,
+      jumps: jumps,
+      score: score,
+      gameOver: gameOver
+    };
+  }
+};
+
+function resetGame(){
+  phase='play'; gameOver=false;
+  coins=0; jumps=0; score=0; hp=3; elapsed=0; coy=0; buf=0;
+  msg=''; msgT=0; lockT=0; parts.length=0;
+  P.x=START.x; P.y=START.y; P.vx=0; P.vy=0;
+  P.onGround=true; P.face=1; P.step=0; P.invul=0;
+  for(var i=0;i<COINS.length;i++){ COINS[i].got=false; }
+}
+
+/* ---------- helpers ---------- */
+function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+function rect(x,y,w,h,c){ ctx.fillStyle=c; ctx.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h)); }
+function rectHit(ax,ay,aw,ah,bx,by,bw,bh){
+  return ax<bx+bw && ax+aw>bx && ay<by+bh && ay+ah>by;
+}
+function hitCoin(cx,cy,r){
+  var nx=clamp(cx,P.x,P.x+PW), ny=clamp(cy,P.y,P.y+PH);
+  var dx=cx-nx, dy=cy-ny;
+  return dx*dx+dy*dy<=r*r;
+}
+function moveX(dx){
+  P.x+=dx;
+  for(var i=0;i<SOLIDS.length;i++){
+    var s=SOLIDS[i];
+    if(rectHit(P.x,P.y,PW,PH,s.x,s.y,s.w,s.h)){
+      if(dx>0){ P.x=s.x-PW; } else if(dx<0){ P.x=s.x+s.w; }
+      P.vx=0;
+    }
+  }
+}
+function moveY(dy){
+  P.y+=dy;
+  P.onGround=false;
+  for(var i=0;i<SOLIDS.length;i++){
+    var s=SOLIDS[i];
+    if(rectHit(P.x,P.y,PW,PH,s.x,s.y,s.w,s.h)){
+      if(dy>0){ P.y=s.y-PH; P.vy=0; P.onGround=true; }
+      else { P.y=s.y+s.h; P.vy=0; }
+    }
+  }
+}
+function burst(x,y,n,c){
+  for(var i=0;i<n;i++){
+    parts.push({x:x,y:y,vx:(Math.random()-0.5)*190,vy:-60-Math.random()*190,life:0.32+Math.random()*0.25,c:c});
+  }
+  if(parts.length>240){ parts.splice(0,parts.length-240); }
+}
+function confetti(){
+  for(var i=0;i<44;i++){
+    parts.push({x:DOOR.x+DOOR.w/2+(Math.random()-0.5)*50, y:DOOR.y+24,
+      vx:(Math.random()-0.5)*280, vy:-140-Math.random()*280,
+      life:0.9+Math.random()*0.7, c:[S3,S2,S0][i%3]});
+  }
+}
+function loseLife(){
+  hp--;
+  burst(P.x+PW/2, Math.min(P.y,H-12), 14, S3);
+  if(hp<=0){ hp=0; phase='lose'; gameOver=true; return; }
+  P.x=START.x; P.y=START.y; P.vx=0; P.vy=0; P.onGround=true; P.invul=0.7;
+  msg='LOST A LIFE'; msgT=0.9;
+}
+function tryJump(){
+  buf=BUF;
+  if(buf>0 && coy>0){
+    P.vy=JUMPV; P.onGround=false; coy=0; buf=0; jumps++;
+    burst(P.x+PW/2, P.y+PH, 5, S2);
+  }
+}
+
+/* ---------- simulation ---------- */
+function step(h){
+  for(var i=parts.length-1;i>=0;i--){
+    var p=parts[i];
+    p.vy+=900*h; p.x+=p.vx*h; p.y+=p.vy*h; p.life-=h;
+    if(p.life<=0){ parts.splice(i,1); }
+  }
+  if(phase!=='play'){ return; }
+
+  elapsed+=h;
+  if(msgT>0){ msgT-=h; if(msgT<=0){ msg=''; } }
+  if(P.invul>0){ P.invul-=h; }
+  if(lockT>0){ lockT-=h; }
+
+  buf-=h; if(buf<0){ buf=0; }
+  if(P.onGround){ coy=COY; } else { coy-=h; if(coy<0){ coy=0; } }
+
+  if(buf>0 && coy>0){
+    P.vy=JUMPV; P.onGround=false; coy=0; buf=0; jumps++;
+    burst(P.x+PW/2, P.y+PH, 5, S2);
+  }
+
+  var dir=0;
+  if(keys.left){ dir-=1; }
+  if(keys.right){ dir+=1; }
+  if(dir!==0){ P.vx+=dir*ACC*h; P.face=dir; }
+  else if(P.vx!==0){
+    var f=FRIC*h;
+    if(P.vx>0){ P.vx-=f; if(P.vx<0){ P.vx=0; } }
+    else { P.vx+=f; if(P.vx>0){ P.vx=0; } }
+  }
+  if(P.vx>MAXSP){ P.vx=MAXSP; }
+  if(P.vx<-MAXSP){ P.vx=-MAXSP; }
+
+  P.vy+=GRAV*h; if(P.vy>900){ P.vy=900; }
+  moveX(P.vx*h);
+  moveY(P.vy*h);
+
+  if(P.x<0){ P.x=0; if(P.vx<0){ P.vx=0; } }
+  if(P.x>W-PW){ P.x=W-PW; if(P.vx>0){ P.vx=0; } }
+  if(P.y<0){ P.y=0; if(P.vy<0){ P.vy=0; } }
+
+  if(P.onGround && Math.abs(P.vx)>20){ P.step+=Math.abs(P.vx)*h/26; }
+
+  for(var j=0;j<COINS.length;j++){
+    var c=COINS[j];
+    if(!c.got && hitCoin(c.x,c.y,11)){
+      c.got=true; coins++; score+=100;
+      burst(c.x,c.y,10,S3);
+      if(coins>=COINS.length){ msg='ALL COINS - DOOR OPEN'; msgT=1.4; }
+      else { msg='COIN '+coins+'/'+COINS.length; msgT=0.9; }
+    }
+  }
+
+  if(rectHit(P.x,P.y,PW,PH,DOOR.x,DOOR.y,DOOR.w,DOOR.h)){
+    if(coins>=COINS.length){
+      phase='win'; gameOver=true; score+=1000; confetti();
+    } else if(lockT<=0){
+      lockT=1.1; msg='DOOR LOCKED - NEED 5 COINS'; msgT=1.1;
+    }
+  }
+
+  if(P.y>H+4){ loseLife(); }
+}
+
+/* ---------- drawing ---------- */
+function cloud(x,y,c){
+  rect(x,y+12,66,14,c);
+  rect(x+12,y+2,34,12,c);
+  rect(x+42,y+6,26,8,c);
+}
+function sun(){
+  var cx=880, cy=76, r=26;
+  for(var y=-r;y<=r;y+=4){
+    var w=Math.round(Math.sqrt(r*r-y*y)*2);
+    rect(cx-w/2, cy+y, w, 4, S3);
+  }
+}
+function hills(){
+  var list=[[40,300,96],[340,360,128],[660,340,80],[880,220,64]];
+  for(var i=0;i<list.length;i++){
+    var x=list[i][0], w=list[i][1], hh=list[i][2];
+    var steps=Math.max(3,Math.round(hh/16)), cx=x+w/2;
+    for(var k=0;k<steps;k++){
+      var ww=Math.round(w*(1-k/steps));
+      rect(cx-ww/2, 470-(k+1)*16, ww, 16, S2);
+    }
+  }
+}
+function drawBG(t){
+  rect(0,0,W,H,S1);
+  sun();
+  hills();
+  var spd=[24,16,34], cy=[70,132,40];
+  for(var i=0;i<3;i++){
+    var x=((t*spd[i]+i*320)%(W+260))-130;
+    cloud(x,cy[i],S3);
+  }
+}
+function drawSolids(){
+  for(var i=0;i<SOLIDS.length;i++){
+    var s=SOLIDS[i];
+    rect(s.x,s.y,s.w,s.h,S0);
+    rect(s.x,s.y,s.w,5,S2);
+    rect(s.x,s.y+5,s.w,2,S1);
+    if(s.h>20){
+      for(var yy=s.y+14; yy<s.y+s.h-8; yy+=14){
+        var off=((yy-s.y)/14)%2 ? 7 : 0;
+        for(var xx=s.x+8+off; xx<s.x+s.w-10; xx+=14){ rect(xx,yy,5,5,S1); }
+      }
+    } else {
+      rect(s.x+3,s.y+9,s.w-6,2,S1);
+    }
+  }
+}
+function drawDoor(t){
+  var open = coins>=COINS.length;
+  if(open){
+    var g=(Math.sin(t*4)+1)/2;
+    ctx.globalAlpha=0.30+0.35*g;
+    rect(DOOR.x-9,DOOR.y-13,DOOR.w+18,DOOR.h+13,S3);
+    ctx.globalAlpha=1;
+  }
+  rect(DOOR.x-6,DOOR.y-8,DOOR.w+12,DOOR.h+8,S0);
+  rect(DOOR.x,DOOR.y,DOOR.w,DOOR.h, open?S2:S1);
+  rect(DOOR.x+4,DOOR.y+6,DOOR.w-8,DOOR.h-14, open?S1:S0);
+  rect(DOOR.x+DOOR.w-12,DOOR.y+28,6,6, open?S3:S2);
+  if(!open){
+    rect(DOOR.x+DOOR.w/2-7,DOOR.y+24,14,11,S0);
+    rect(DOOR.x+DOOR.w/2-4,DOOR.y+18,8,7,S0);
+    rect(DOOR.x+DOOR.w/2-1,DOOR.y+28,3,4,S2);
+  }
+  rect(DOOR.x-30,DOOR.y-42,90,24,S0);
+  rect(DOOR.x-30,DOOR.y-42,90,2,S2);
+  ctx.font='bold 11px monospace'; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+  ctx.fillStyle=S3;
+  ctx.fillText(open?'OPEN':'5 COINS', DOOR.x+DOOR.w/2+2, DOOR.y-24);
+  ctx.textAlign='left';
+}
+function drawCoins(t){
+  for(var i=0;i<COINS.length;i++){
+    var c=COINS[i]; if(c.got){ continue; }
+    var bob=Math.sin(t*3.2+i*1.3)*3;
+    var cx=c.x, cy=c.y+bob;
+    rect(cx-10,cy-7,20,14,S0);
+    rect(cx-7,cy-10,14,20,S0);
+    rect(cx-8,cy-6,16,12,S2);
+    rect(cx-6,cy-8,12,16,S2);
+    var sp=Math.sin(t*5+i*2)*4;
+    rect(cx-2+sp,cy-4,3,7,S3);
+  }
+}
+function drawPlayer(t){
+  if(P.invul>0 && (Math.floor(t*16)%2===1)){ return; }
+  var x=Math.round(P.x), y=Math.round(P.y);
+  var walking = P.onGround && Math.abs(P.vx)>20;
+  var lift = walking ? (P.step%1<0.5 ? 2 : 0) : 0;
+  var lift2 = walking ? (P.step%1<0.5 ? 0 : 2) : 0;
+  rect(x+3,y,16,12,S3);
+  rect(x+3,y,16,3,S0);
+  var off = P.face>0 ? 1 : -1;
+  rect(x+6+off,y+5,3,4,S0);
+  rect(x+13+off,y+5,3,4,S0);
+  rect(x+1,y+12,20,3,S2);
+  rect(x+1,y+15,20,11,S3);
+  rect(x+1,y+25,20,1,S0);
+  if(P.onGround){
+    rect(x+3,y+26-lift,6,4+lift,S0);
+    rect(x+13,y+26-lift2,6,4+lift2,S0);
+  } else {
+    rect(x+2,y+24,7,4,S0);
+    rect(x+13,y+26,7,4,S0);
+  }
+}
+function drawParts(){
+  for(var i=0;i<parts.length;i++){
+    var p=parts[i];
+    ctx.globalAlpha=clamp(p.life/0.3,0,1);
+    rect(p.x,p.y,3,3,p.c);
+  }
+  ctx.globalAlpha=1;
+}
+function heart(x,y,c){
+  rect(x+3,y,3,3,c); rect(x+6,y,3,3,c);
+  rect(x,y+3,12,3,c);
+  rect(x,y+6,12,3,c);
+  rect(x+3,y+9,6,3,c);
+}
+function drawHUD(){
+  rect(0,0,W,26,S0);
+  rect(0,26,W,2,S2);
+  ctx.textBaseline='middle'; ctx.textAlign='left';
+  ctx.font='bold 14px monospace';
+  for(var i=0;i<3;i++){ heart(10+i*17,7, i<hp?S3:S1); }
+  ctx.fillStyle=S3;
+  ctx.fillText('COINS '+coins+'/'+COINS.length, 76, 14);
+  ctx.fillText('TIME '+elapsed.toFixed(1)+'s', 186, 14);
+  ctx.fillText('SCORE '+score, 306, 14);
+  ctx.fillText('DOOR '+(coins>=COINS.length?'OPEN':'LOCKED'), 408, 14);
+  ctx.textAlign='right'; ctx.fillStyle=S2;
+  ctx.fillText('A/D MOVE   SPACE JUMP   R RESET', W-8, 14);
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+}
+function drawHint(){
+  ctx.font='bold 12px monospace'; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+  rect(W/2-168,498,336,22,S0);
+  rect(W/2-168,498,336,2,S2);
+  ctx.fillStyle=S3;
+  ctx.fillText('GRAB 5 COINS, THEN REACH THE DOOR', W/2, 514);
+  ctx.textAlign='left';
+}
+function drawMsg(){
+  if(msgT<=0 || !msg){ return; }
+  ctx.globalAlpha=clamp(msgT/0.25,0,1);
+  ctx.font='bold 13px monospace'; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+  var cx=clamp(P.x+PW/2, 100, W-100);
+  var w=ctx.measureText(msg).width+18;
+  rect(cx-w/2, P.y-34, w, 22, S0);
+  rect(cx-w/2, P.y-34, w, 2, S2);
+  ctx.fillStyle=S3;
+  ctx.fillText(msg, cx, P.y-17);
+  ctx.textAlign='left';
+  ctx.globalAlpha=1;
+}
+function drawOverlay(t){
+  ctx.globalAlpha=0.62; rect(0,0,W,H,S0); ctx.globalAlpha=1;
+  var px=W/2-190, py=H/2-100;
+  rect(px-5,py-5,390,200,S2);
+  rect(px,py,380,190,S0);
+  ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+  ctx.font='bold 32px monospace';
+  ctx.fillStyle = phase==='win' ? S3 : S2;
+  ctx.fillText(phase==='win' ? 'YOU WIN!' : 'GAME OVER', W/2, py+58);
+  ctx.font='bold 16px monospace'; ctx.fillStyle=S3;
+  ctx.fillText('SCORE '+score+'  COINS '+coins+'/'+COINS.length+'  TIME '+elapsed.toFixed(1)+'s', W/2, py+98);
+  ctx.fillStyle = (Math.floor(t*2)%2) ? S3 : S2;
+  ctx.fillText('PRESS R OR SPACE TO RESTART', W/2, py+142);
+  ctx.textAlign='left';
+}
+function draw(t){
+  drawBG(t);
+  drawSolids();
+  drawDoor(t);
+  drawCoins(t);
+  drawPlayer(t);
+  drawParts();
+  drawMsg();
+  drawHUD();
+  drawHint();
+  if(phase!=='play'){ drawOverlay(t); }
+}
+
+/* ---------- input ---------- */
+window.addEventListener('keydown',function(e){
+  var c=e.code;
+  if(c==='KeyA'||c==='ArrowLeft'){ keys.left=true; e.preventDefault(); }
+  if(c==='KeyD'||c==='ArrowRight'){ keys.right=true; e.preventDefault(); }
+  if(c==='Space'||c==='ArrowUp'||c==='KeyW'){
+    e.preventDefault();
+    if(phase!=='play'){ resetGame(); }
+    else if(!e.repeat){ keys.jump=true; tryJump(); }
+  }
+  if(c==='KeyR'||c==='Enter'){ e.preventDefault(); resetGame(); }
+});
+window.addEventListener('keyup',function(e){
+  var c=e.code;
+  if(c==='KeyA'||c==='ArrowLeft'){ keys.left=false; e.preventDefault(); }
+  if(c==='KeyD'||c==='ArrowRight'){ keys.right=false; e.preventDefault(); }
+  if(c==='Space'||c==='ArrowUp'||c==='KeyW'){
+    e.preventDefault(); keys.jump=false;
+    if(phase==='play' && P.vy<0){ P.vy*=0.45; }
+  }
+});
+
+/* ---------- loop ---------- */
+var last=0;
+function frame(now){
+  if(!last){ last=now; }
+  var dt=(now-last)/1000; last=now;
+  if(dt<0){ dt=0; }
+  if(dt>0.05){ dt=0.05; }
+  var n=Math.max(1,Math.ceil(dt/(1/120)));
+  var h=dt/n;
+  for(var i=0;i<n;i++){ step(h); }
+  draw(now/1000);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

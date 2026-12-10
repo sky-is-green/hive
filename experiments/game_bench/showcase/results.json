@@ -1,0 +1,657 @@
+{
+  "benchmark": "hive-game-bench-v1",
+  "model": "facet",
+  "base_url": "http://127.0.0.1:8080/v1/chat/completions",
+  "settings": {
+    "thinking": "high",
+    "seed": 1234,
+    "max_tokens_override": null,
+    "temperature_override": null
+  },
+  "started": "20261210T135546Z",
+  "tasks": [
+    {
+      "id": "brawler-1shot",
+      "title": "2D brawler (1-shot)",
+      "prompt_sha256": "8683bbe53c05f159ab77bd07c252d7b53404edff3a001d641f3c6e2c25a36613",
+      "settings": {
+        "max_tokens": 98304,
+        "temperature": 0.7,
+        "thinking": "high",
+        "seed": 1234
+      },
+      "finish_reason": "stop",
+      "usage": {
+        "completion_tokens": 35917,
+        "prompt_tokens": 1296,
+        "total_tokens": 37213,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "wall_s": 280.52,
+      "response_chars": 20578,
+      "html_bytes": 20584,
+      "html_sha256": "0ba80c7644e44d1df687fc24be9789a22adc632d933bc15266e1ad10674e9ee8",
+      "passed": true,
+      "score": 1.0,
+      "checks": {
+        "loads": true,
+        "canvas": true,
+        "api": true,
+        "initial": true,
+        "move": true,
+        "action": true,
+        "effect": true,
+        "no_errors": true,
+        "no_external": true,
+        "reset": true,
+        "animates": true
+      },
+      "check_details": {
+        "canvas": {
+          "w": 960,
+          "h": 540,
+          "has2d": true
+        },
+        "initial_state": {
+          "phase": "fight",
+          "player": {
+            "x": 130,
+            "y": 440,
+            "hp": 100,
+            "maxHp": 100
+          },
+          "enemy": {
+            "x": 334,
+            "y": 395,
+            "hp": 100,
+            "maxHp": 100
+          },
+          "enemies": [
+            {
+              "x": 334,
+              "y": 395,
+              "hp": 100,
+              "maxHp": 100
+            },
+            {
+              "x": 615,
+              "y": 453,
+              "hp": 100,
+              "maxHp": 100
+            },
+            {
+              "x": 895,
+              "y": 375,
+              "hp": 100,
+              "maxHp": 100
+            }
+          ],
+          "score": 0,
+          "attacks": 0,
+          "hits": 0,
+          "gameOver": false
+        },
+        "move": {
+          "before": 130.0,
+          "after": 252.0
+        },
+        "action": {
+          "field": "attacks",
+          "before": 0,
+          "after": 6,
+          "y_samples": []
+        },
+        "effect": {
+          "kind": "hits",
+          "hits": [
+            0,
+            6
+          ],
+          "enemy_hp": [
+            100.0,
+            46.0
+          ],
+          "score": [
+            0.0,
+            69.0
+          ]
+        },
+        "final_state": {
+          "phase": "fight",
+          "player": {
+            "x": 1105,
+            "y": 440,
+            "hp": 73,
+            "maxHp": 100
+          },
+          "enemy": {
+            "x": 933,
+            "y": 436,
+            "hp": 46,
+            "maxHp": 100
+          },
+          "enemies": [
+            {
+              "x": 933,
+              "y": 436,
+              "hp": 46,
+              "maxHp": 100
+            },
+            {
+              "x": 829,
+              "y": 445,
+              "hp": 100,
+              "maxHp": 100
+            },
+            {
+              "x": 984,
+              "y": 435,
+              "hp": 100,
+              "maxHp": 100
+            }
+          ],
+          "score": 69,
+          "attacks": 7,
+          "hits": 6,
+          "gameOver": false
+        },
+        "reset_state": {
+          "phase": "fight",
+          "player": {
+            "x": 130,
+            "y": 440,
+            "hp": 100,
+            "maxHp": 100
+          },
+          "enemy": {
+            "x": 314,
+            "y": 406,
+            "hp": 100,
+            "maxHp": 100
+          },
+          "enemies": [
+            {
+              "x": 314,
+              "y": 406,
+              "hp": 100,
+              "maxHp": 100
+            },
+            {
+              "x": 597,
+              "y": 445,
+              "hp": 100,
+              "maxHp": 100
+            },
+            {
+              "x": 876,
+              "y": 385,
+              "hp": 100,
+              "maxHp": 100
+            }
+          ],
+          "score": 0,
+          "attacks": 0,
+          "hits": 0,
+          "gameOver": false
+        },
+        "console_errors": [],
+        "page_errors": [],
+        "external_requests": []
+      },
+      "screenshots": [
+        "frame-a.png",
+        "frame-b.png",
+        "screenshot.png"
+      ],
+      "checker": "v2"
+    },
+    {
+      "id": "fighter-zero",
+      "title": "Stylised 1v1 fighter (zero-shot)",
+      "prompt_sha256": "2c068a879d2d210f51f644fb5887aab097973e4659191ebf87e496d54c717cd1",
+      "settings": {
+        "max_tokens": 98304,
+        "temperature": 0.7,
+        "thinking": "high",
+        "seed": 1234
+      },
+      "finish_reason": "stop",
+      "usage": {
+        "completion_tokens": 63021,
+        "prompt_tokens": 776,
+        "total_tokens": 63797,
+        "prompt_tokens_details": {
+          "cached_tokens": 47
+        }
+      },
+      "wall_s": 519.7,
+      "response_chars": 26655,
+      "html_bytes": 26661,
+      "html_sha256": "53021fcca2600c8faab3c3b60ced58e05d55d58a5ceeb8ae9db7d81275bba0c1",
+      "passed": true,
+      "score": 1.0,
+      "checks": {
+        "loads": true,
+        "canvas": true,
+        "api": true,
+        "initial": true,
+        "move": true,
+        "action": true,
+        "effect": true,
+        "no_errors": true,
+        "no_external": true,
+        "reset": true,
+        "animates": true
+      },
+      "check_details": {
+        "canvas": {
+          "w": 960,
+          "h": 540,
+          "has2d": true
+        },
+        "initial_state": {
+          "phase": "fight",
+          "round": 1,
+          "timer": 60,
+          "player": {
+            "x": 310,
+            "y": 452,
+            "hp": 100,
+            "maxHp": 100
+          },
+          "enemy": {
+            "x": 610,
+            "y": 452,
+            "hp": 100,
+            "maxHp": 100
+          },
+          "score": 0,
+          "attacks": 0,
+          "hits": 0,
+          "gameOver": false
+        },
+        "move": {
+          "before": 310.0,
+          "after": 454.0
+        },
+        "action": {
+          "field": "attacks",
+          "before": 0,
+          "after": 6,
+          "y_samples": []
+        },
+        "effect": {
+          "kind": "hits",
+          "hits": [
+            0,
+            6
+          ],
+          "enemy_hp": [
+            100.0,
+            52.0
+          ],
+          "score": [
+            0.0,
+            0.0
+          ]
+        },
+        "final_state": {
+          "phase": "fight",
+          "round": 1,
+          "timer": 54,
+          "player": {
+            "x": 746,
+            "y": 452,
+            "hp": 58,
+            "maxHp": 100
+          },
+          "enemy": {
+            "x": 791,
+            "y": 452,
+            "hp": 52,
+            "maxHp": 100
+          },
+          "score": 0,
+          "attacks": 7,
+          "hits": 6,
+          "gameOver": false
+        },
+        "reset_state": {
+          "phase": "fight",
+          "round": 1,
+          "timer": 60,
+          "player": {
+            "x": 310,
+            "y": 452,
+            "hp": 100,
+            "maxHp": 100
+          },
+          "enemy": {
+            "x": 570,
+            "y": 452,
+            "hp": 100,
+            "maxHp": 100
+          },
+          "score": 0,
+          "attacks": 0,
+          "hits": 0,
+          "gameOver": false
+        },
+        "console_errors": [],
+        "page_errors": [],
+        "external_requests": []
+      },
+      "screenshots": [
+        "frame-a.png",
+        "frame-b.png",
+        "screenshot.png"
+      ],
+      "checker": "v2"
+    },
+    {
+      "id": "platformer-zero",
+      "title": "One-screen platformer (zero-shot)",
+      "prompt_sha256": "0ae1789b847d2347d18c0e2fa35b2efb9b5e76f83911453cbaa585bda3a03d33",
+      "settings": {
+        "max_tokens": 98304,
+        "temperature": 0.7,
+        "thinking": "high",
+        "seed": 1234
+      },
+      "finish_reason": "stop",
+      "usage": {
+        "completion_tokens": 39087,
+        "prompt_tokens": 603,
+        "total_tokens": 39690,
+        "prompt_tokens_details": {
+          "cached_tokens": 47
+        }
+      },
+      "wall_s": 314.02,
+      "response_chars": 13109,
+      "html_bytes": 13110,
+      "html_sha256": "ee5ebfe7f0713655d51f9cb57a600c221580fa8ef72a83d8bb80a96f246bf59d",
+      "passed": true,
+      "score": 1.0,
+      "checks": {
+        "loads": true,
+        "canvas": true,
+        "api": true,
+        "initial": true,
+        "move": true,
+        "action": true,
+        "effect": true,
+        "no_errors": true,
+        "no_external": true,
+        "reset": true,
+        "animates": true
+      },
+      "check_details": {
+        "canvas": {
+          "w": 960,
+          "h": 540,
+          "has2d": true
+        },
+        "initial_state": {
+          "phase": "play",
+          "player": {
+            "x": 40,
+            "y": 440,
+            "hp": 3,
+            "maxHp": 3,
+            "onGround": true
+          },
+          "coins": 0,
+          "coinsTotal": 5,
+          "jumps": 0,
+          "score": 0,
+          "gameOver": false
+        },
+        "move": {
+          "before": 40.0,
+          "after": 259.1934530000001
+        },
+        "action": {
+          "field": "jumps",
+          "before": 0,
+          "after": 3,
+          "y_samples": [
+            352.48494466666654,
+            426.4209779999998,
+            358.19974099999996,
+            435.5512133333334,
+            354.3017466666667,
+            435.56985333333336
+          ]
+        },
+        "effect": {
+          "kind": "jump",
+          "y_before": 440.0,
+          "y_after": 544.1566933333334,
+          "y_samples": [
+            352.48494466666654,
+            426.4209779999998,
+            358.19974099999996,
+            435.5512133333334,
+            354.3017466666667,
+            435.56985333333336
+          ]
+        },
+        "final_state": {
+          "phase": "lose",
+          "player": {
+            "x": 348,
+            "y": 544.1566933333334,
+            "hp": 0,
+            "maxHp": 3,
+            "onGround": false
+          },
+          "coins": 0,
+          "coinsTotal": 5,
+          "jumps": 4,
+          "score": 0,
+          "gameOver": true
+        },
+        "reset_state": {
+          "phase": "play",
+          "player": {
+            "x": 40,
+            "y": 440,
+            "hp": 3,
+            "maxHp": 3,
+            "onGround": true
+          },
+          "coins": 0,
+          "coinsTotal": 5,
+          "jumps": 0,
+          "score": 0,
+          "gameOver": false
+        },
+        "console_errors": [],
+        "page_errors": [],
+        "external_requests": []
+      },
+      "screenshots": [
+        "frame-a.png",
+        "frame-b.png",
+        "screenshot.png"
+      ],
+      "checker": "v2"
+    },
+    {
+      "id": "shmup-zero",
+      "title": "Vertical shooter (zero-shot)",
+      "prompt_sha256": "baeb7e4ab41312095a9bd002719107f0e1f8423cf7c665da1efe7ff154ffb63e",
+      "settings": {
+        "max_tokens": 98304,
+        "temperature": 0.7,
+        "thinking": "high",
+        "seed": 1234
+      },
+      "finish_reason": "stop",
+      "usage": {
+        "completion_tokens": 27931,
+        "prompt_tokens": 677,
+        "total_tokens": 28608,
+        "prompt_tokens_details": {
+          "cached_tokens": 47
+        }
+      },
+      "wall_s": 216.66,
+      "response_chars": 18905,
+      "html_bytes": 18906,
+      "html_sha256": "c63319cd137e462cc89304bf0a0be5cf50e18d2ed11447a3dbe711878ba98e74",
+      "passed": true,
+      "score": 1.0,
+      "checks": {
+        "loads": true,
+        "canvas": true,
+        "api": true,
+        "initial": true,
+        "move": true,
+        "action": true,
+        "effect": true,
+        "no_errors": true,
+        "no_external": true,
+        "reset": true,
+        "animates": true
+      },
+      "check_details": {
+        "canvas": {
+          "w": 960,
+          "h": 540,
+          "has2d": true
+        },
+        "initial_state": {
+          "phase": "play",
+          "player": {
+            "x": 480,
+            "y": 484,
+            "hp": 3,
+            "maxHp": 3
+          },
+          "enemy": {
+            "x": 0,
+            "y": 0,
+            "hp": 0,
+            "maxHp": 0,
+            "type": "none"
+          },
+          "enemies": [],
+          "score": 0,
+          "shots": 0,
+          "hits": 0,
+          "gameOver": false,
+          "lives": 3,
+          "wave": 0
+        },
+        "move": {
+          "before": 480.0,
+          "after": 806.6799999999998
+        },
+        "action": {
+          "field": "shots",
+          "before": 0,
+          "after": 9,
+          "y_samples": []
+        },
+        "effect": {
+          "kind": "score",
+          "hits": [
+            0,
+            1
+          ],
+          "enemy_hp": [
+            0.0,
+            1.0
+          ],
+          "score": [
+            0.0,
+            10.0
+          ]
+        },
+        "final_state": {
+          "phase": "play",
+          "player": {
+            "x": 806.6799999999998,
+            "y": 484,
+            "hp": 3,
+            "maxHp": 3
+          },
+          "enemy": {
+            "x": 212.19002918493143,
+            "y": 489.0397999999974,
+            "hp": 1,
+            "maxHp": 1,
+            "type": "drifter"
+          },
+          "enemies": [
+            {
+              "type": "drifter",
+              "x": 212.19002918493143,
+              "y": 489.0397999999974,
+              "hp": 1,
+              "maxHp": 1
+            },
+            {
+              "type": "drifter",
+              "x": 477.9373916783468,
+              "y": 427.0459999999981,
+              "hp": 1,
+              "maxHp": 1
+            }
+          ],
+          "score": 10,
+          "shots": 46,
+          "hits": 1,
+          "gameOver": false,
+          "lives": 3,
+          "wave": 0
+        },
+        "reset_state": {
+          "phase": "play",
+          "player": {
+            "x": 480,
+            "y": 484,
+            "hp": 3,
+            "maxHp": 3
+          },
+          "enemy": {
+            "x": 0,
+            "y": 0,
+            "hp": 0,
+            "maxHp": 0,
+            "type": "none"
+          },
+          "enemies": [],
+          "score": 0,
+          "shots": 0,
+          "hits": 0,
+          "gameOver": false,
+          "lives": 3,
+          "wave": 0
+        },
+        "console_errors": [],
+        "page_errors": [],
+        "external_requests": []
+      },
+      "screenshots": [
+        "frame-a.png",
+        "frame-b.png",
+        "screenshot.png"
+      ],
+      "checker": "v2",
+      "notes": [
+        "rechecked with checker v2: was passed=False score=0.7273, now passed=True score=1.0"
+      ]
+    }
+  ],
+  "summary": {
+    "passed": 4,
+    "total": 4,
+    "mean_score": 1.0
+  },
+  "rechecked": "2026-12-10T14:20:26Z"
+}

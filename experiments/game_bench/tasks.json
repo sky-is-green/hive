@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "name": "hive-game-bench-v1",
+  "description": "Single-file HTML game generation, checked in a real Chromium page.",
+  "tasks": [
+    {
+      "id": "brawler-1shot",
+      "title": "2D brawler (1-shot)",
+      "prompt_file": "brawler-1shot.md",
+      "action_key": "j",
+      "action_field": "attacks",
+      "effect": "hits",
+      "max_tokens": 98304,
+      "temperature": 0.7,
+      "move_key": "ArrowRight",
+      "effect_move": true
+    },
+    {
+      "id": "fighter-zero",
+      "title": "Stylised 1v1 fighter (zero-shot)",
+      "prompt_file": "fighter-zero.md",
+      "action_key": "j",
+      "action_field": "attacks",
+      "effect": "hits",
+      "max_tokens": 98304,
+      "temperature": 0.7,
+      "move_key": "d",
+      "effect_move": true
+    },
+    {
+      "id": "platformer-zero",
+      "title": "One-screen platformer (zero-shot)",
+      "prompt_file": "platformer-zero.md",
+      "action_key": "Space",
+      "action_field": "jumps",
+      "effect": "jump",
+      "max_tokens": 98304,
+      "temperature": 0.7,
+      "move_key": "d",
+      "effect_move": true
+    },
+    {
+      "id": "shmup-zero",
+      "title": "Vertical shooter (zero-shot)",
+      "prompt_file": "shmup-zero.md",
+      "action_key": "j",
+      "action_field": "shots",
+      "effect": "score",
+      "max_tokens": 98304,
+      "temperature": 0.7,
+      "move_key": "ArrowRight",
+      "effect_move": false
+    }
+  ]
+}

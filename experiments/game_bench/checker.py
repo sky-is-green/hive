@@ -1,0 +1,272 @@
+"""Deterministic Chromium checks for the Hive game battery.
+
+The generated artifact is a single HTML file. The page exposes
+``window.__hive`` (see the task prompts); the checker drives real keyboard
+events and reads that state, so a passing game is not just a screenshot.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+try:
+    from playwright.sync_api import (
+        Error as PlaywrightError,
+        TimeoutError as PlaywrightTimeout,
+        sync_playwright,
+    )
+except Exception as exc:  # noqa: BLE001
+    sync_playwright = None  # type: ignore
+    PlaywrightError = Exception  # type: ignore
+    PlaywrightTimeout = Exception  # type: ignore
+    _PLAYWRIGHT_ERROR = str(exc)
+else:
+    _PLAYWRIGHT_ERROR = ""
+
+CORE_CHECKS = ("loads", "canvas", "api", "initial", "move", "action", "effect", "no_errors", "no_external")
+QUALITY_CHECKS = ("reset", "animates")
+ALL_CHECKS = CORE_CHECKS + QUALITY_CHECKS
+
+
+def _dig(state: dict[str, Any], path: str, default=None):
+    cur: Any = state
+    for part in path.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return default
+        cur = cur[part]
+    return cur
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _state(page) -> dict[str, Any]:
+    value = page.evaluate("() => window.__hive.state()")
+    return value if isinstance(value, dict) else {}
+
+
+def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
+    """Open *html_path* and return a check record. Never raises for a bad game."""
+    if sync_playwright is None:
+        raise RuntimeError(f"Playwright is not available: {_PLAYWRIGHT_ERROR}")
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    checks = {name: False for name in ALL_CHECKS}
+    details: dict[str, Any] = {}
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    external: list[str] = []
+    shots: list[str] = []
+    initial_state: dict[str, Any] = {}
+    final_state: dict[str, Any] = {}
+
+    move_key = spec.get("move_key", "ArrowRight")
+    action_key = spec.get("action_key", "j")
+    action_field = spec.get("action_field", "attacks")
+    effect = spec.get("effect", "hits")
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            args=[
+                "--no-sandbox",
+                "--disable-background-networking",
+                "--disable-component-update",
+                "--no-first-run",
+            ],
+        )
+        context = browser.new_context(
+            viewport={"width": 1280, "height": 720},
+            device_scale_factor=1,
+            service_workers="block",
+            accept_downloads=False,
+        )
+        page = context.new_page()
+        page.set_default_timeout(15_000)
+        page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+        page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+
+        def route_handler(route):
+            url = route.request.url
+            if url.startswith(("file:", "data:", "blob:", "about:")):
+                route.continue_()
+            else:
+                external.append(url)
+                route.abort()
+
+        page.route("**/*", route_handler)
+
+        try:
+            page.goto(html_path.resolve().as_uri(), wait_until="load", timeout=15_000)
+            checks["loads"] = True
+        except (PlaywrightTimeout, PlaywrightError) as exc:
+            details["load_error"] = str(exc)[:300]
+
+        canvas = None
+        try:
+            canvas = page.evaluate(
+                """() => {
+                    const c = document.querySelector('canvas');
+                    if (!c) return null;
+                    const ctx = c.getContext('2d');
+                    return {w: c.width, h: c.height, has2d: !!ctx};
+                }"""
+            )
+        except Exception as exc:  # noqa: BLE001
+            details["canvas_error"] = str(exc)[:200]
+        details["canvas"] = canvas
+        checks["canvas"] = bool(canvas and canvas.get("has2d") and canvas.get("w", 0) >= 640 and canvas.get("h", 0) >= 360)
+
+        try:
+            page.wait_for_function("() => !!(window.__hive && window.__hive.ready)", timeout=10_000)
+            checks["api"] = True
+        except (PlaywrightTimeout, PlaywrightError) as exc:
+            details["api_error"] = str(exc)[:200]
+
+        if checks["api"]:
+            try:
+                initial_state = _state(page)
+                player_ok = (
+                    isinstance(initial_state.get("player"), dict)
+                    and float(_dig(initial_state, "player.hp", 0) or 0) > 0
+                )
+                if spec.get("effect") == "jump":
+                    checks["initial"] = player_ok and "coinsTotal" in initial_state
+                elif spec.get("effect") == "score":
+                    # wave shooters may start with no target on screen
+                    checks["initial"] = player_ok and "enemies" in initial_state
+                else:
+                    checks["initial"] = (
+                        player_ok
+                        and isinstance(initial_state.get("enemy", {}), dict)
+                        and float(_dig(initial_state, "enemy.hp", 0) or 0) > 0
+                    )
+            except Exception as exc:  # noqa: BLE001
+                details["initial_error"] = str(exc)[:200]
+        details["initial_state"] = initial_state
+
+        # Move right.
+        try:
+            page.keyboard.down(move_key)
+            page.wait_for_timeout(800)
+            page.keyboard.up(move_key)
+            page.wait_for_timeout(100)
+            moved = _state(page)
+            before_x = float(_dig(initial_state, "player.x", 0) or 0)
+            after_x = float(_dig(moved, "player.x", 0) or 0)
+            details["move"] = {"before": before_x, "after": after_x}
+            checks["move"] = after_x > before_x + 2
+        except Exception as exc:  # noqa: BLE001
+            details["move_error"] = str(exc)[:200]
+
+        # Action counter.
+        try:
+            y_samples = []
+            for _ in range(6):
+                # hold briefly: games that fire from the update loop need a
+                # real key-down window, not an instantaneous press
+                page.keyboard.down(action_key)
+                page.wait_for_timeout(180)
+                page.keyboard.up(action_key)
+                page.wait_for_timeout(80)
+                if effect == "jump":
+                    y_samples.append(float(_dig(_state(page), "player.y", 0) or 0))
+            acted = _state(page)
+            before_a = int(_dig(initial_state, action_field, 0) or 0)
+            after_a = int(_dig(acted, action_field, 0) or 0)
+            details["action"] = {"field": action_field, "before": before_a, "after": after_a, "y_samples": y_samples}
+            checks["action"] = after_a > before_a
+        except Exception as exc:  # noqa: BLE001
+            details["action_error"] = str(exc)[:200]
+
+        # Effect: approach, attack, and look for damage/score.
+        try:
+            effect_move = bool(spec.get("effect_move", True))
+            if effect_move:
+                page.keyboard.down(move_key)
+            page.keyboard.down(action_key)
+            page.wait_for_timeout(6000 if not effect_move else 4500)
+            page.keyboard.up(action_key)
+            if effect_move:
+                page.keyboard.up(move_key)
+            page.wait_for_timeout(500)
+            final_state = _state(page)
+            if effect == "jump":
+                y0 = float(_dig(initial_state, "player.y", 0) or 0)
+                y1 = float(_dig(final_state, "player.y", 0) or 0)
+                details["effect"] = {"kind": "jump", "y_before": y0, "y_after": y1, "y_samples": y_samples}
+                checks["effect"] = any(abs(y - y0) > 1 for y in y_samples) or abs(y1 - y0) > 1
+            else:
+                hits0 = int(_dig(initial_state, "hits", 0) or 0)
+                hits1 = int(_dig(final_state, "hits", 0) or 0)
+                hp0 = float(_dig(initial_state, "enemy.hp", 0) or 0)
+                hp1 = float(_dig(final_state, "enemy.hp", 0) or 0)
+                score0 = float(_dig(initial_state, "score", 0) or 0)
+                score1 = float(_dig(final_state, "score", 0) or 0)
+                details["effect"] = {"kind": effect, "hits": [hits0, hits1], "enemy_hp": [hp0, hp1], "score": [score0, score1]}
+                checks["effect"] = hits1 > hits0 or hp1 < hp0 or score1 > score0
+        except Exception as exc:  # noqa: BLE001
+            details["effect_error"] = str(exc)[:200]
+        details["final_state"] = final_state
+
+        # Reset.
+        try:
+            page.evaluate("() => window.__hive.reset()")
+            page.wait_for_timeout(150)
+            reset_state = _state(page)
+            hp_ok = float(_dig(reset_state, "player.hp", -1) or -1) == float(_dig(reset_state, "player.maxHp", -2) or -2)
+            counters = [action_field, "hits", "score"]
+            zero_ok = all(int(_dig(reset_state, k, 0) or 0) == 0 for k in counters if k != "score")
+            details["reset_state"] = reset_state
+            checks["reset"] = hp_ok and zero_ok
+        except Exception as exc:  # noqa: BLE001
+            details["reset_error"] = str(exc)[:200]
+
+        # Animation: two screenshots.
+        try:
+            p1 = out_dir / "frame-a.png"
+            p2 = out_dir / "frame-b.png"
+            page.screenshot(path=str(p1), full_page=False)
+            page.wait_for_timeout(700)
+            page.screenshot(path=str(p2), full_page=False)
+            shots = [str(p1), str(p2)]
+            checks["animates"] = _sha(p1) != _sha(p2)
+        except Exception as exc:  # noqa: BLE001
+            details["animate_error"] = str(exc)[:200]
+
+        checks["no_errors"] = not page_errors and not console_errors
+        checks["no_external"] = not external
+        details["console_errors"] = console_errors[:10]
+        details["page_errors"] = page_errors[:10]
+        details["external_requests"] = external[:10]
+
+        # One clean final screenshot for the report.
+        try:
+            final_png = out_dir / "screenshot.png"
+            page.screenshot(path=str(final_png), full_page=False)
+            shots.append(str(final_png))
+        except Exception:
+            pass
+
+        context.close()
+        browser.close()
+
+    passed = all(checks[k] for k in CORE_CHECKS)
+    score = round(sum(1 for k in ALL_CHECKS if checks[k]) / len(ALL_CHECKS), 4)
+    record = {
+        "task_id": spec.get("id"),
+        "title": spec.get("title"),
+        "checks": checks,
+        "passed": passed,
+        "score": score,
+        "details": details,
+        "screenshots": shots,
+    }
+    (out_dir / "checks.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    (out_dir / "state-initial.json").write_text(json.dumps(initial_state, indent=2) + "\n", encoding="utf-8")
+    (out_dir / "state-final.json").write_text(json.dumps(final_state, indent=2) + "\n", encoding="utf-8")
+    return record
