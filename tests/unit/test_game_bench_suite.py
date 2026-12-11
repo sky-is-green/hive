@@ -98,6 +98,31 @@ def test_report_aggregates_by_family_and_level(tmp_path):
     assert "brawler" in report.markdown(agg)
 
 
+def test_aggregate_keeps_seeds_separate_and_reports_variance(tmp_path):
+    for seed, passed, score in ((1234, True, 1.0), (2345, False, 0.5)):
+        run = tmp_path / f"run-{seed}"
+        run.mkdir()
+        (run / "report.json").write_text(json.dumps({
+            "benchmark": "hive-game-bench-v2",
+            "model": "test-model",
+            "settings": {"seed": seed},
+            "tasks": [{
+                "id": "brawler-a0", "family": "brawler", "level": "A0",
+                "passed": passed, "score": score, "checks": {"loads": True},
+                "usage": {"completion_tokens": 10}, "wall_s": 1.0,
+            }],
+        }))
+    agg = report.aggregate(report.load_runs(tmp_path))
+    assert len(agg["cells"]) == 2
+    assert {cell["seed"] for cell in agg["cells"]} == {1234, 2345}
+    matrix = agg["matrix"][0]
+    assert matrix["seeds"] == [1234, 2345]
+    assert matrix["mean_seed_pass_rate"] == 0.5
+    assert matrix["pass_rate_sd"] == 0.5
+    assert matrix["mean_score"] == 0.75
+    assert matrix["score_sd"] == 0.25
+
+
 def test_failure_taxonomy_names_the_first_broken_contract():
     assert report.failure_category({"passed": False, "error": "no HTML"}) == (
         "generation/no-html")

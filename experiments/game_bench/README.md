@@ -38,20 +38,23 @@ not part of the benchmark matrix.
 
 ### First frozen run
 
-`2026-12-11`, seed `1234`, Facet Qwen4 35B A4B, frozen A0/A1 prompts, no
-repairs, checker `2.2`. These artifacts were rechecked with the seeded,
-movement-sampling checker; one seed is not a variance estimate.
+`2026-12-11`, seeds `1234/2345/3456`, Facet Qwen4 35B A4B, frozen A0/A1
+prompts, no repairs, checker `2.2`. The A0/A1 prompts were not edited between
+seeds; the artifacts were rechecked with the seeded, movement-sampling checker.
 
-| family | A0 | A1 | first failure at A0 / A1 |
-|---|---|---|---|
-| brawler | fail | pass | page error + effect + animation / — |
-| fighter | pass | pass | — / — |
-| platformer | fail | fail | syntax/no API / spawn loses 2 lives idle |
-| shmup | pass | pass | — / — |
+| family | A0 pass | A1 pass | persistent failures |
+|---|---:|---:|---|
+| brawler | 1/3 | 2/3 | A0 runtime/page errors (2/3); A1 starts in `lose` with HP 0 (1/3) |
+| fighter | 2/3 | 3/3 | A0 runtime/page error (1/3) |
+| platformer | 1/3 | 2/3 | A0 syntax error (1/3), jump counter without vertical movement (1/3); A1 spawn loses lives idle (1/3) |
+| shmup | 3/3 | 3/3 | — |
 
-5/8 passed. The example changed the outcome for brawler and platformer; the
+Overall: **A0 7/12, A1 10/12**. The example helps overall, but it is not a
+guarantee: each family has at least one A1 failure except shmup. The
 platformer A1 failure is a real spawn-safety defect, not a movement failure.
-The report keeps the pre-recheck and rechecked JSON in the run directory.
+The report keeps per-seed cells, across-seed means and standard deviations,
+and the primary failure taxonomy. The pre-recheck JSON preserves the first
+checker pass.
 
 ## Tasks
 

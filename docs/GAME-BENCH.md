@@ -30,6 +30,13 @@ python -m experiments.game_bench.cli serve --port 8180
 The local GUI lists tasks, prompts, runs, checks, screenshots, and sandboxed
 playable artifacts. It never executes generated code server-side.
 
+First frozen matrix (2026-12-11, 3 seeds, Facet Qwen4 35B A4B): **A0 7/12,
+A1 10/12**. The example helps overall but is not a guarantee. Persistent
+failures: brawler A0 runtime errors, brawler A1 starts in a lost state in one
+seed, fighter A0 one runtime error, platformer A0 syntax/effect failures, and
+platformer A1 spawn safety. Shmup is 3/3 at both levels. Full table:
+[`experiments/game_bench/README.md`](../experiments/game_bench/README.md#first-frozen-run).
+
 The older v1 tasks remain in `tasks.json` for compatibility. Richer
 assistant-controller briefs live under
 [`assistant/`](../experiments/game_bench/assistant/); they are not part of the
