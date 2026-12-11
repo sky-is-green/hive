@@ -36,6 +36,23 @@ The older flat `tasks.json` tasks remain for v1 compatibility. Richer briefs
 that may guide an assisted run live under [`assistant/`](assistant/); they are
 not part of the benchmark matrix.
 
+### First frozen run
+
+`2026-12-11`, seed `1234`, Facet Qwen4 35B A4B, frozen A0/A1 prompts, no
+repairs, checker `2.2`. These artifacts were rechecked with the seeded,
+movement-sampling checker; one seed is not a variance estimate.
+
+| family | A0 | A1 | first failure at A0 / A1 |
+|---|---|---|---|
+| brawler | fail | pass | page error + effect + animation / — |
+| fighter | pass | pass | — / — |
+| platformer | fail | fail | syntax/no API / spawn loses 2 lives idle |
+| shmup | pass | pass | — / — |
+
+5/8 passed. The example changed the outcome for brawler and platformer; the
+platformer A1 failure is a real spawn-safety defect, not a movement failure.
+The report keeps the pre-recheck and rechecked JSON in the run directory.
+
 ## Tasks
 
 | id | prompt | style |

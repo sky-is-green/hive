@@ -11,7 +11,7 @@ import datetime as dt
 import json
 from pathlib import Path
 
-from experiments.game_bench.checker import check_game
+from experiments.game_bench.checker import CHECKER_VERSION, check_game
 from experiments.game_bench.run import load_tasks
 
 HERE = Path(__file__).resolve().parent
@@ -50,11 +50,12 @@ def main(argv: list[str] | None = None) -> int:
             "checks": rec["checks"],
             "check_details": rec["details"],
             "screenshots": [Path(p).name for p in rec["screenshots"]],
-            "checker": "v2",
+            "checker": CHECKER_VERSION,
         })
         if old["passed"] != rec["passed"]:
             row.setdefault("notes", []).append(
-                f"rechecked with checker v2: was passed={old['passed']} score={old['score']}, now passed={rec['passed']} score={rec['score']}"
+                f"rechecked with checker {CHECKER_VERSION}: was passed={old['passed']} "
+                f"score={old['score']}, now passed={rec['passed']} score={rec['score']}"
             )
         print(f"{tid}: {'PASS' if rec['passed'] else 'FAIL'} {rec['score']}")
 
@@ -62,6 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     passed = sum(1 for r in report["tasks"] if r.get("passed"))
     scores = [float(r["score"]) for r in report["tasks"] if isinstance(r.get("score"), (int, float))]
     report["summary"] = {"passed": passed, "total": total, "mean_score": round(sum(scores) / len(scores), 4) if scores else 0.0}
+    report["checker_version"] = CHECKER_VERSION
     report["rechecked"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 

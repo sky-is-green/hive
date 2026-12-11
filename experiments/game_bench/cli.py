@@ -175,6 +175,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--all", action="store_true",
                    help="include legacy v1 runs; default is the frozen v2 suite")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--markdown", action="store_true",
+                   help="markdown is the default; kept for explicit scripts")
     p.add_argument("--out", default="")
     p.set_defaults(func=cmd_report)
 

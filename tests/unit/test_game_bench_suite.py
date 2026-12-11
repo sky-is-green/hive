@@ -18,6 +18,8 @@ def test_suite_loads_four_families_and_eight_tasks():
     assert set(suite.families) == {"brawler", "fighter", "platformer", "shmup"}
     assert len(suite.tasks()) == 8
     assert suite.validate() == []
+    platformer = suite.families["platformer"]
+    assert all(task.checker.get("spawn_safe") for task in platformer.tasks.values())
 
 
 def test_a0_is_minimal_and_a1_adds_exactly_the_example():
@@ -107,6 +109,10 @@ def test_failure_taxonomy_names_the_first_broken_contract():
         "passed": False,
         "checks": {"loads": True, "effect": False},
     }) == "mechanics/effect"
+    assert report.failure_category({
+        "passed": False,
+        "checks": {"spawn_safe": False},
+    }) == "state/spawn-safety"
     assert report.failure_category({"passed": True}) is None
 
 

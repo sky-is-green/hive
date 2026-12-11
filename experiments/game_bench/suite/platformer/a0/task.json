@@ -10,7 +10,8 @@
     "action_key": "Space",
     "action_field": "jumps",
     "effect": "jump",
-    "effect_move": true
+    "effect_move": true,
+    "spawn_safe": true
   },
   "max_tokens": 98304,
   "temperature": 0.7

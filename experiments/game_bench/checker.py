@@ -26,7 +26,7 @@ except Exception as exc:  # noqa: BLE001
 else:
     _PLAYWRIGHT_ERROR = ""
 
-CHECKER_VERSION = "2.0"
+CHECKER_VERSION = "2.2"
 
 CORE_CHECKS = ("loads", "canvas", "api", "initial", "move", "action", "effect", "no_errors", "no_external")
 QUALITY_CHECKS = ("reset", "animates")
@@ -46,6 +46,17 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _random_script(seed: int) -> str:
+    """Deterministic Math.random for generated games (mulberry32)."""
+    return (
+        "(() => { let s = %d >>> 0; Math.random = function () {"
+        " s |= 0; s = (s + 0x6D2B79F5) | 0;"
+        " let t = Math.imul(s ^ (s >>> 15), 1 | s);"
+        " t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;"
+        " return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();" % seed
+    )
+
+
 def _state(page) -> dict[str, Any]:
     value = page.evaluate("() => window.__hive.state()")
     return value if isinstance(value, dict) else {}
@@ -58,6 +69,8 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
 
     out_dir.mkdir(parents=True, exist_ok=True)
     checks = {name: False for name in ALL_CHECKS}
+    if spec.get("spawn_safe"):
+        checks["spawn_safe"] = False
     details: dict[str, Any] = {}
     console_errors: list[str] = []
     page_errors: list[str] = []
@@ -88,6 +101,7 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
             accept_downloads=False,
         )
         page = context.new_page()
+        page.add_init_script(_random_script(int(spec.get("random_seed", 1234))))
         page.set_default_timeout(15_000)
         page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
         page.on("pageerror", lambda exc: page_errors.append(str(exc)))
@@ -151,17 +165,29 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
                 details["initial_error"] = str(exc)[:200]
         details["initial_state"] = initial_state
 
-        # Move right.
+        # Move: sample through the hold. Combat knockback or a spawn hazard can
+        # move the player backward after a correct rightward input, so the
+        # final position alone is not evidence that the control failed.
         try:
+            before_x = float(_dig(initial_state, "player.x", 0) or 0)
+            samples: list[float] = []
             page.keyboard.down(move_key)
-            page.wait_for_timeout(800)
+            for _ in range(10):
+                page.wait_for_timeout(100)
+                try:
+                    samples.append(float(_dig(_state(page), "player.x", before_x) or before_x))
+                except Exception:  # noqa: BLE001 - a game may be between frames
+                    pass
             page.keyboard.up(move_key)
             page.wait_for_timeout(100)
             moved = _state(page)
-            before_x = float(_dig(initial_state, "player.x", 0) or 0)
-            after_x = float(_dig(moved, "player.x", 0) or 0)
-            details["move"] = {"before": before_x, "after": after_x}
-            checks["move"] = after_x > before_x + 2
+            after_x = float(_dig(moved, "player.x", before_x) or before_x)
+            direction = str(spec.get("move_direction", "right"))
+            peak = max(samples) if direction == "right" else min(samples)
+            details["move"] = {"before": before_x, "peak": peak, "after": after_x,
+                               "samples": samples, "direction": direction}
+            checks["move"] = (peak > before_x + 2 if direction == "right"
+                              else peak < before_x - 2)
         except Exception as exc:  # noqa: BLE001
             details["move_error"] = str(exc)[:200]
 
@@ -185,13 +211,27 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
         except Exception as exc:  # noqa: BLE001
             details["action_error"] = str(exc)[:200]
 
-        # Effect: approach, attack, and look for damage/score.
+        # Effect: approach, attack, and sample while the action is held. A
+        # single final reading made shmups flaky because a hit could land
+        # between checks (or the player could die and reset the score).
         try:
             effect_move = bool(spec.get("effect_move", True))
+            hits0 = int(_dig(initial_state, "hits", 0) or 0)
+            hp0 = float(_dig(initial_state, "enemy.hp", 0) or 0)
+            score0 = float(_dig(initial_state, "score", 0) or 0)
+            peak_hits, peak_score, low_hp = hits0, score0, hp0
             if effect_move:
                 page.keyboard.down(move_key)
             page.keyboard.down(action_key)
-            page.wait_for_timeout(6000 if not effect_move else 4500)
+            for _ in range(12):
+                page.wait_for_timeout(500)
+                try:
+                    sample = _state(page)
+                    peak_hits = max(peak_hits, int(_dig(sample, "hits", 0) or 0))
+                    peak_score = max(peak_score, float(_dig(sample, "score", 0) or 0))
+                    low_hp = min(low_hp, float(_dig(sample, "enemy.hp", 0) or 0))
+                except Exception:  # noqa: BLE001 - sample after a frame
+                    pass
             page.keyboard.up(action_key)
             if effect_move:
                 page.keyboard.up(move_key)
@@ -203,17 +243,34 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
                 details["effect"] = {"kind": "jump", "y_before": y0, "y_after": y1, "y_samples": y_samples}
                 checks["effect"] = any(abs(y - y0) > 1 for y in y_samples) or abs(y1 - y0) > 1
             else:
-                hits0 = int(_dig(initial_state, "hits", 0) or 0)
-                hits1 = int(_dig(final_state, "hits", 0) or 0)
-                hp0 = float(_dig(initial_state, "enemy.hp", 0) or 0)
-                hp1 = float(_dig(final_state, "enemy.hp", 0) or 0)
-                score0 = float(_dig(initial_state, "score", 0) or 0)
-                score1 = float(_dig(final_state, "score", 0) or 0)
-                details["effect"] = {"kind": effect, "hits": [hits0, hits1], "enemy_hp": [hp0, hp1], "score": [score0, score1]}
-                checks["effect"] = hits1 > hits0 or hp1 < hp0 or score1 > score0
+                details["effect"] = {"kind": effect,
+                                     "hits": [hits0, peak_hits],
+                                     "enemy_hp": [hp0, low_hp],
+                                     "score": [score0, peak_score]}
+                checks["effect"] = (peak_hits > hits0 or low_hp < hp0
+                                    or peak_score > score0)
         except Exception as exc:  # noqa: BLE001
             details["effect_error"] = str(exc)[:200]
         details["final_state"] = final_state
+
+        # Spawn/idle safety: a platformer that loses health before input is not
+        # playable even if its controls work. Only tasks that opt in run this.
+        if spec.get("spawn_safe"):
+            try:
+                page.evaluate("() => window.__hive.reset()")
+                page.wait_for_timeout(150)
+                safe_initial = _state(page)
+                page.wait_for_timeout(int(spec.get("spawn_safe_ms", 1200)))
+                stable = _state(page)
+                hp0 = float(_dig(safe_initial, "player.hp", 0) or 0)
+                hp1 = float(_dig(stable, "player.hp", 0) or 0)
+                max_hp = float(_dig(stable, "player.maxHp", 0) or 0)
+                phase = stable.get("phase")
+                details["spawn_safe"] = {"hp_before": hp0, "hp_after": hp1,
+                                         "max_hp": max_hp, "phase": phase}
+                checks["spawn_safe"] = phase == "play" and hp1 >= hp0 and hp0 > 0
+            except Exception as exc:  # noqa: BLE001
+                details["spawn_safe_error"] = str(exc)[:200]
 
         # Reset.
         try:
@@ -257,8 +314,8 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
         context.close()
         browser.close()
 
-    passed = all(checks[k] for k in CORE_CHECKS)
-    score = round(sum(1 for k in ALL_CHECKS if checks[k]) / len(ALL_CHECKS), 4)
+    passed = all(checks[k] for k in CORE_CHECKS) and checks.get("spawn_safe", True)
+    score = round(sum(1 for k in checks if checks[k]) / len(checks), 4)
     record = {
         "task_id": spec.get("id"),
         "title": spec.get("title"),

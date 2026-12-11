@@ -17,6 +17,7 @@ CHECK_FAILURE = {
     "action": "input/action",
     "effect": "mechanics/effect",
     "reset": "state/reset",
+    "spawn_safe": "state/spawn-safety",
     "animates": "rendering/animation",
     "no_errors": "runtime/page-errors",
     "no_external": "packaging/external",
@@ -24,7 +25,11 @@ CHECK_FAILURE = {
 
 
 def failure_category(row: dict) -> Optional[str]:
-    """One readable category for a failed task row, for the matrix."""
+    """One primary failure category for the matrix.
+
+    Check details are ordered by root cause: a syntax error is generation, not
+    "everything failed"; a missing API explains the checks that could not run.
+    """
     if row.get("passed"):
         return None
     error = str(row.get("error") or "")
@@ -32,11 +37,15 @@ def failure_category(row: dict) -> Optional[str]:
         return "generation/no-html"
     if row.get("finish_reason") == "length" or "truncat" in error.lower():
         return "generation/truncation"
-    failed = [key for key, value in (row.get("checks") or {}).items()
-              if not value]
-    categories = sorted({CHECK_FAILURE.get(key, "other") for key in failed})
-    if categories:
-        return " + ".join(categories)
+    details = row.get("check_details") or {}
+    page_errors = " ".join(str(item) for item in details.get("page_errors") or [])
+    if "Unexpected token" in page_errors or "SyntaxError" in page_errors:
+        return "generation/syntax"
+    checks = row.get("checks") or {}
+    for key in ("loads", "no_errors", "api", "initial", "move", "action",
+                "effect", "reset", "spawn_safe", "animates", "no_external"):
+        if checks.get(key) is False:
+            return CHECK_FAILURE.get(key, "other")
     return "infra/error" if error else "unknown"
 
 
