@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import statistics
 from collections import defaultdict
 from pathlib import Path
 from collections import Counter
@@ -102,6 +103,7 @@ def summarize(run: dict) -> dict:
         "model": run.get("model"),
         "started": run.get("started"),
         "settings": run.get("settings") or {},
+        "seed": (run.get("settings") or {}).get("seed"),
         "summary": run.get("summary") or {},
         "tasks": tasks,
     }
@@ -116,7 +118,8 @@ def aggregate(runs: Iterable[dict]) -> dict:
     for run in runs:
         summary = summarize(run)
         for task in summary["tasks"]:
-            key = (task["family"], task["level"], summary["model"] or "?")
+            key = (task["family"], task["level"], summary["model"] or "?",
+                   summary.get("seed"))
             cell = cells[key]
             cell["tasks"] += 1
             cell["passed"] += 1 if task["passed"] else 0
@@ -133,20 +136,56 @@ def aggregate(runs: Iterable[dict]) -> dict:
                 failures[(task["family"], task["level"],
                           task["failure_category"])] += 1
     rows = []
-    for (family, level, model), cell in sorted(cells.items()):
+    matrix_cells: dict[tuple, dict] = defaultdict(lambda: {
+        "seeds": [], "pass_rates": [], "mean_scores": [],
+        "tasks": 0, "passed": 0, "tokens": 0, "wall_s": 0.0,
+    })
+    for (family, level, model, seed), cell in sorted(cells.items()):
         tasks = max(1, cell["tasks"])
         scores = cell["scores"]
+        mean_score = round(sum(scores) / len(scores), 4) if scores else None
+        pass_rate = round(cell["passed"] / tasks, 4)
         rows.append({
             "family": family,
             "level": level,
             "model": model,
+            "seed": seed,
             "tasks": cell["tasks"],
             "passed": cell["passed"],
-            "pass_rate": round(cell["passed"] / tasks, 4),
-            "mean_score": round(sum(scores) / len(scores), 4) if scores else None,
+            "pass_rate": pass_rate,
+            "mean_score": mean_score,
             "completion_tokens": cell["completion_tokens"],
             "wall_s": round(cell["wall_s"], 2),
             "repair_turns": cell["repairs"],
+        })
+        matrix = matrix_cells[(family, level, model)]
+        matrix["seeds"].append(seed)
+        matrix["pass_rates"].append(pass_rate)
+        if mean_score is not None:
+            matrix["mean_scores"].append(mean_score)
+        matrix["tasks"] += cell["tasks"]
+        matrix["passed"] += cell["passed"]
+        matrix["tokens"] += cell["completion_tokens"]
+        matrix["wall_s"] += cell["wall_s"]
+    matrix_rows = []
+    for (family, level, model), cell in sorted(matrix_cells.items()):
+        tasks = max(1, cell["tasks"])
+        prs = cell["pass_rates"]
+        scores = cell["mean_scores"]
+        matrix_rows.append({
+            "family": family,
+            "level": level,
+            "model": model,
+            "seeds": cell["seeds"],
+            "tasks": cell["tasks"],
+            "passed": cell["passed"],
+            "pass_rate": round(cell["passed"] / tasks, 4),
+            "mean_seed_pass_rate": round(sum(prs) / len(prs), 4) if prs else None,
+            "pass_rate_sd": round(statistics.pstdev(prs), 4) if len(prs) > 1 else None,
+            "mean_score": round(sum(scores) / len(scores), 4) if scores else None,
+            "score_sd": round(statistics.pstdev(scores), 4) if len(scores) > 1 else None,
+            "completion_tokens": cell["tokens"],
+            "wall_s": round(cell["wall_s"], 2),
         })
     failure_rows = [
         {"family": family, "level": level, "category": category,
@@ -154,7 +193,7 @@ def aggregate(runs: Iterable[dict]) -> dict:
         for (family, level, category), count in sorted(failures.items())
     ]
     return {"runs": len(list(runs)), "cells": rows,
-            "failures": failure_rows}
+            "matrix": matrix_rows, "failures": failure_rows}
 
 
 def markdown(agg: dict) -> str:
@@ -163,16 +202,34 @@ def markdown(agg: dict) -> str:
         "",
         f"Runs: {agg.get('runs', 0)}",
         "",
-        "| family | level | model | tasks | pass | pass rate | mean score | tokens | wall s | repairs |",
-        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
+        "## Per seed",
+        "",
+        "| family | level | model | seed | tasks | pass | pass rate | mean score | tokens | wall s | repairs |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in agg.get("cells") or []:
         lines.append(
             f"| {row['family']} | {row['level']} | {row['model']} | "
+            f"{row.get('seed') if row.get('seed') is not None else '—'} | "
             f"{row['tasks']} | {row['passed']} | {row['pass_rate']:.2f} | "
             f"{row['mean_score'] if row['mean_score'] is not None else '—'} | "
             f"{row['completion_tokens']} | {row['wall_s']} | {row['repair_turns']} |"
         )
+    matrix = agg.get("matrix") or []
+    if matrix:
+        lines += ["", "## Across seeds", "",
+                  "| family | level | model | seeds | tasks | pass | pass rate | mean seed rate | rate sd | mean score | score sd |",
+                  "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+        for row in matrix:
+            lines.append(
+                f"| {row['family']} | {row['level']} | {row['model']} | "
+                f"{','.join(str(s) for s in row['seeds'])} | {row['tasks']} | "
+                f"{row['passed']} | {row['pass_rate']:.2f} | "
+                f"{row['mean_seed_pass_rate'] if row['mean_seed_pass_rate'] is not None else '—'} | "
+                f"{row['pass_rate_sd'] if row['pass_rate_sd'] is not None else '—'} | "
+                f"{row['mean_score'] if row['mean_score'] is not None else '—'} | "
+                f"{row['score_sd'] if row['score_sd'] is not None else '—'} |"
+            )
     failures = agg.get("failures") or []
     if failures:
         lines += ["", "## Failure taxonomy", "",
