@@ -5,7 +5,39 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from pathlib import Path
+from collections import Counter
 from typing import Iterable, Optional
+
+CHECK_FAILURE = {
+    "loads": "runtime/page-load",
+    "canvas": "packaging/canvas",
+    "api": "contract/api",
+    "initial": "contract/state",
+    "move": "input/movement",
+    "action": "input/action",
+    "effect": "mechanics/effect",
+    "reset": "state/reset",
+    "animates": "rendering/animation",
+    "no_errors": "runtime/page-errors",
+    "no_external": "packaging/external",
+}
+
+
+def failure_category(row: dict) -> Optional[str]:
+    """One readable category for a failed task row, for the matrix."""
+    if row.get("passed"):
+        return None
+    error = str(row.get("error") or "")
+    if "no HTML" in error:
+        return "generation/no-html"
+    if row.get("finish_reason") == "length" or "truncat" in error.lower():
+        return "generation/truncation"
+    failed = [key for key, value in (row.get("checks") or {}).items()
+              if not value]
+    categories = sorted({CHECK_FAILURE.get(key, "other") for key in failed})
+    if categories:
+        return " + ".join(categories)
+    return "infra/error" if error else "unknown"
 
 
 def load_runs(root: Path | str, benchmark: str | None = None) -> list[dict]:
@@ -42,6 +74,10 @@ def summarize(run: dict) -> dict:
             "passed": row.get("passed"),
             "score": row.get("score"),
             "checks": row.get("checks") or {},
+            "failed_checks": [key for key, value
+                              in (row.get("checks") or {}).items() if not value],
+            "failure_category": failure_category(row),
+            "finish_reason": row.get("finish_reason"),
             "completion_tokens": usage.get("completion_tokens"),
             "prompt_tokens": usage.get("prompt_tokens"),
             "wall_s": row.get("wall_s"),
@@ -80,6 +116,13 @@ def aggregate(runs: Iterable[dict]) -> dict:
             cell["completion_tokens"] += int(task["completion_tokens"] or 0)
             cell["wall_s"] += float(task["wall_s"] or 0.0)
             cell["repairs"] += int(task["repair_turns"] or 0)
+    failures: Counter = Counter()
+    for run in runs:
+        summary = summarize(run)
+        for task in summary["tasks"]:
+            if task["failure_category"]:
+                failures[(task["family"], task["level"],
+                          task["failure_category"])] += 1
     rows = []
     for (family, level, model), cell in sorted(cells.items()):
         tasks = max(1, cell["tasks"])
@@ -96,7 +139,13 @@ def aggregate(runs: Iterable[dict]) -> dict:
             "wall_s": round(cell["wall_s"], 2),
             "repair_turns": cell["repairs"],
         })
-    return {"runs": len(list(runs)), "cells": rows}
+    failure_rows = [
+        {"family": family, "level": level, "category": category,
+         "count": count}
+        for (family, level, category), count in sorted(failures.items())
+    ]
+    return {"runs": len(list(runs)), "cells": rows,
+            "failures": failure_rows}
 
 
 def markdown(agg: dict) -> str:
@@ -115,6 +164,14 @@ def markdown(agg: dict) -> str:
             f"{row['mean_score'] if row['mean_score'] is not None else '—'} | "
             f"{row['completion_tokens']} | {row['wall_s']} | {row['repair_turns']} |"
         )
+    failures = agg.get("failures") or []
+    if failures:
+        lines += ["", "## Failure taxonomy", "",
+                  "| family | level | category | count |",
+                  "|---|---|---|---:|"]
+        for row in failures:
+            lines.append(f"| {row['family']} | {row['level']} | "
+                         f"{row['category']} | {row['count']} |")
     return "\n".join(lines) + "\n"
 
 

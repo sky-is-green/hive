@@ -96,6 +96,20 @@ def test_report_aggregates_by_family_and_level(tmp_path):
     assert "brawler" in report.markdown(agg)
 
 
+def test_failure_taxonomy_names_the_first_broken_contract():
+    assert report.failure_category({"passed": False, "error": "no HTML"}) == (
+        "generation/no-html")
+    assert report.failure_category({
+        "passed": False, "finish_reason": "length",
+        "checks": {"loads": True},
+    }) == "generation/truncation"
+    assert report.failure_category({
+        "passed": False,
+        "checks": {"loads": True, "effect": False},
+    }) == "mechanics/effect"
+    assert report.failure_category({"passed": True}) is None
+
+
 def test_gui_lists_suite_and_run_artifacts_without_execution(tmp_path):
     run = tmp_path / "run-a"
     task = run / "brawler-a0"

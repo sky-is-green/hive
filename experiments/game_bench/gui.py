@@ -109,11 +109,11 @@ async function openRun(name){
   const data = await getJSON(`/api/run/${encodeURIComponent(name)}`);
   $("#title").textContent = name;
   $("#sub").textContent = `${data.model || "?"} · ${data.summary?.passed || 0}/${data.summary?.total || 0} passed · ${data.started || ""}`;
-  const rows = (data.tasks||[]).map(t => `<tr><td><b>${esc(t.id)}</b><div class="muted">${esc(t.family||"")} ${esc(t.level||"")}</div></td><td>${t.passed?'<span class="ok">PASS</span>':'<span class="bad">FAIL</span>'}</td><td>${esc(t.score??"")}</td><td>${esc(t.usage?.completion_tokens??"")}</td><td>${esc(t.wall_s??"")}</td><td>${Object.entries(t.checks||{}).map(([k,v])=>`<span class="tag ${v?'ok':'bad'}">${esc(k)}</span>`).join(" ")}</td></tr>`).join("");
+  const rows = (data.tasks||[]).map(t => `<tr><td><b>${esc(t.id)}</b><div class="muted">${esc(t.family||"")} ${esc(t.level||"")}</div></td><td>${t.passed?'<span class="ok">PASS</span>':'<span class="bad">FAIL</span>'}</td><td>${esc(t.failure_category||"")}</td><td>${esc(t.score??"")}</td><td>${esc(t.usage?.completion_tokens??"")}</td><td>${esc(t.wall_s??"")}</td><td>${Object.entries(t.checks||{}).map(([k,v])=>`<span class="tag ${v?'ok':'bad'}">${esc(k)}</span>`).join(" ")}</td></tr>`).join("");
   const first = (data.tasks||[])[0];
   const gameUrl = first ? `/game/${encodeURIComponent(name)}/${encodeURIComponent(first.id)}` : "";
   const shotUrl = first ? `/artifact/${encodeURIComponent(name)}/${encodeURIComponent(first.id)}/screenshot.png` : "";
-  $("#view").innerHTML = `<div class="panel"><h2>Tasks</h2><table><tr><th>task</th><th>result</th><th>score</th><th>tokens</th><th>wall</th><th>checks</th></tr>${rows}</table></div>
+  $("#view").innerHTML = `<div class="panel"><h2>Tasks</h2><table><tr><th>task</th><th>result</th><th>failure</th><th>score</th><th>tokens</th><th>wall</th><th>checks</th></tr>${rows}</table></div>
     ${first?`<div class="panel"><h2>Artifact</h2><div class="row"><div><div class="stage"><iframe sandbox="allow-scripts" scrolling="no" data-game src="${gameUrl}" title="game"></iframe></div></div><div><img src="${shotUrl}" alt="screenshot"><p class="muted">The iframe is sandboxed; the GUI never executes generated code on the server.</p></div></div></div>`:""}
     <div class="panel"><h2>Raw report</h2><pre>${esc(JSON.stringify(data, null, 2))}</pre></div>`;
   fitStages();
