@@ -17,14 +17,21 @@ from experiments.game_bench.run import load_tasks
 HERE = Path(__file__).resolve().parent
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True, help="run directory containing report.json")
-    args = ap.parse_args()
+    ap.add_argument("--suite", action="store_true",
+                    help="use the frozen v2 suite task specs")
+    args = ap.parse_args(argv)
     run = Path(args.run).resolve()
     report_path = run / "report.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
-    specs = {t["id"]: t for t in load_tasks(HERE / "tasks.json")}
+    if args.suite:
+        from experiments.game_bench.suite import load_suite
+
+        specs = {t.id: t.to_spec() for t in load_suite().tasks()}
+    else:
+        specs = {t["id"]: t for t in load_tasks(HERE / "tasks.json")}
 
     if not (run / "report.pre-recheck.json").exists():
         (run / "report.pre-recheck.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

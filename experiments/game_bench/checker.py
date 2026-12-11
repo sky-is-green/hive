@@ -26,6 +26,8 @@ except Exception as exc:  # noqa: BLE001
 else:
     _PLAYWRIGHT_ERROR = ""
 
+CHECKER_VERSION = "2.0"
+
 CORE_CHECKS = ("loads", "canvas", "api", "initial", "move", "action", "effect", "no_errors", "no_external")
 QUALITY_CHECKS = ("reset", "animates")
 ALL_CHECKS = CORE_CHECKS + QUALITY_CHECKS

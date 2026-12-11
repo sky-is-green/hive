@@ -14,7 +14,9 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -26,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from experiments.game_bench.checker import check_game  # noqa: E402
+from experiments.game_bench.checker import CHECKER_VERSION, check_game  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 SYSTEM = (
@@ -74,7 +76,7 @@ def load_tasks(path: Path) -> list[dict[str, Any]]:
     return tasks
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--base-url", default="http://127.0.0.1:8080/v1/chat/completions")
     ap.add_argument("--model", default="facet")
@@ -85,22 +87,68 @@ def main() -> int:
     ap.add_argument("--thinking", default="high", choices=["high", "off"])
     ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--timeout", type=float, default=3600.0)
+    ap.add_argument("--repairs", type=int, default=0,
+                    help="extra full-regeneration turns after a failing check")
+    ap.add_argument("--suite", action="store_true",
+                    help="use the frozen v2 suite instead of tasks.json")
+    ap.add_argument("--family", default="", help="suite family filter")
+    ap.add_argument("--level", default="", help="suite level filter (A0/A1)")
+    ap.add_argument("--task", default="", help="one suite task id")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="print the frozen task manifest and exit")
     ap.add_argument("--no-check", action="store_true")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
-    tasks = load_tasks(HERE / "tasks.json")
-    if args.tasks:
-        wanted = {x.strip() for x in args.tasks.split(",") if x.strip()}
-        tasks = [t for t in tasks if t["id"] in wanted]
-        if not tasks:
-            raise SystemExit(f"no matching tasks: {sorted(wanted)}")
+    suite_manifest = None
+    suite_mode = args.suite or args.family or args.level or args.task
+    if suite_mode:
+        from experiments.game_bench.suite import SuiteError, load_suite
+
+        try:
+            suite = load_suite()
+        except SuiteError as exc:
+            raise SystemExit(f"suite error: {exc}")
+        errors = suite.validate()
+        if errors:
+            raise SystemExit("suite validation failed:\n  " + "\n  ".join(errors))
+        selected = suite.select(family=args.family or None,
+                                level=args.level or None,
+                                task_id=args.task or None)
+        if args.tasks:
+            wanted = {x.strip() for x in args.tasks.split(",") if x.strip()}
+            selected = [task for task in selected if task.id in wanted]
+        if not selected:
+            raise SystemExit("no matching suite tasks")
+        tasks = [task.to_spec() for task in selected]
+        suite_manifest = suite.manifest()
+        if args.dry_run:
+            print(json.dumps({
+                "suite_version": suite_manifest["suite_version"],
+                "tasks": [task.to_dict() for task in selected],
+            }, indent=2))
+            return 0
+    else:
+        tasks = load_tasks(HERE / "tasks.json")
+        if args.tasks:
+            wanted = {x.strip() for x in args.tasks.split(",") if x.strip()}
+            tasks = [t for t in tasks if t["id"] in wanted]
+            if not tasks:
+                raise SystemExit(f"no matching tasks: {sorted(wanted)}")
 
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = (Path(args.out) if args.out else HERE / "results" / f"{stamp}-{args.model}").resolve()
     out.mkdir(parents=True, exist_ok=True)
 
     report: dict[str, Any] = {
-        "benchmark": "hive-game-bench-v1",
+        "benchmark": "hive-game-bench-v2" if suite_manifest else "hive-game-bench-v1",
+        "checker_version": CHECKER_VERSION,
+        "environment": {
+            "platform": sys.platform,
+            "python": sys.version.split()[0],
+            "rocr_visible_devices": os.environ.get("ROCR_VISIBLE_DEVICES", ""),
+            "hip_visible_devices": os.environ.get("HIP_VISIBLE_DEVICES", ""),
+            "gpu_label": os.environ.get("HIVE_GAME_BENCH_GPU", ""),
+        },
         "model": args.model,
         "base_url": args.base_url,
         "settings": {
@@ -108,10 +156,14 @@ def main() -> int:
             "seed": args.seed,
             "max_tokens_override": args.max_tokens or None,
             "temperature_override": args.temperature if args.temperature >= 0 else None,
+            "repairs": args.repairs,
         },
         "started": stamp,
         "tasks": [],
     }
+    if suite_manifest is not None:
+        report["suite_version"] = suite_manifest["suite_version"]
+        report["task_manifest"] = suite_manifest["tasks"] if "tasks" in suite_manifest else suite_manifest
 
     for task in tasks:
         tid = task["id"]
@@ -140,6 +192,10 @@ def main() -> int:
         row: dict[str, Any] = {
             "id": tid,
             "title": task["title"],
+            "family": task.get("family"),
+            "level": task.get("level"),
+            "assistance": task.get("assistance", task.get("level", "A0")),
+            "provided": list(task.get("provided") or []),
             "prompt_sha256": hashlib.sha256(task["prompt"].encode()).hexdigest(),
             "settings": {"max_tokens": max_tokens, "temperature": temperature, "thinking": args.thinking, "seed": args.seed},
         }
@@ -179,6 +235,90 @@ def main() -> int:
                         "screenshots": [Path(p).name for p in rec["screenshots"]],
                     })
                     print(f"  {'PASS' if rec['passed'] else 'FAIL'} score={rec['score']} {rec['checks']}", flush=True)
+                    if not rec["passed"] and args.repairs > 0:
+                        if not (tdir / "index.initial.html").exists():
+                            shutil.copy2(tdir / "index.html", tdir / "index.initial.html")
+                            if (tdir / "checks.json").exists():
+                                shutil.copy2(tdir / "checks.json", tdir / "checks.initial.json")
+                        row["repairs"] = []
+                        for attempt in range(1, args.repairs + 1):
+                            failing = [k for k, v in rec["checks"].items() if not v]
+                            details = json.dumps(rec["details"], indent=2)[:12000]
+                            repair_prompt = (
+                                "The generated game failed the browser checks. "
+                                "Return exactly one complete corrected index.html. "
+                                "Fix the failing checks and runtime errors without "
+                                "removing mechanics, art, audio, or polish. Do not "
+                                "return markdown fences or commentary.\n\n"
+                                f"Failing checks: {', '.join(failing)}\n\n"
+                                f"Check details:\n{details}\n\n"
+                                "Current HTML:\n" + html
+                            )
+                            repair_payload = {
+                                "model": args.model,
+                                "messages": [
+                                    {"role": "system", "content": SYSTEM},
+                                    {"role": "user", "content": repair_prompt},
+                                ],
+                                "max_tokens": max_tokens,
+                                "temperature": 0.4,
+                                "top_p": 0.95,
+                                "top_k": 20,
+                                "seed": args.seed + attempt,
+                                "chat_template_kwargs": {
+                                    "reasoning_effort": effort,
+                                    "enable_thinking": args.thinking == "high",
+                                },
+                            }
+                            repair_data, repair_wall = post_chat(
+                                args.base_url, repair_payload, args.timeout)
+                            repair_choice = (repair_data.get("choices") or [{}])[0]
+                            repair_msg = repair_choice.get("message", {}) or {}
+                            repair_content = repair_msg.get("content") or ""
+                            (tdir / f"repair-{attempt}-response.txt").write_text(
+                                repair_content, encoding="utf-8")
+                            repair_html = extract_html(repair_content)
+                            repair_row: dict[str, Any] = {
+                                "attempt": attempt,
+                                "usage": repair_data.get("usage", {}) or {},
+                                "wall_s": round(repair_wall, 2),
+                                "finish_reason": repair_choice.get("finish_reason"),
+                            }
+                            if not repair_html:
+                                repair_row.update({"passed": False, "score": 0.0,
+                                                   "error": "no HTML found in repair response"})
+                                row["repairs"].append(repair_row)
+                                break
+                            rdir = tdir / f"repair-{attempt}"
+                            rdir.mkdir(parents=True, exist_ok=True)
+                            (rdir / "index.html").write_text(repair_html, encoding="utf-8")
+                            rec = check_game(rdir / "index.html", task, rdir)
+                            repair_row.update({
+                                "passed": rec["passed"],
+                                "score": rec["score"],
+                                "checks": rec["checks"],
+                                "check_details": rec["details"],
+                            })
+                            row["repairs"].append(repair_row)
+                            print(f"  REPAIR {attempt} {'PASS' if rec['passed'] else 'FAIL'} "
+                                  f"score={rec['score']} {rec['checks']}", flush=True)
+                            for name in ("index.html", "checks.json", "screenshot.png",
+                                         "frame-a.png", "frame-b.png",
+                                         "state-initial.json", "state-final.json"):
+                                if (rdir / name).is_file():
+                                    shutil.copy2(rdir / name, tdir / name)
+                            row.update({
+                                "passed": rec["passed"],
+                                "score": rec["score"],
+                                "checks": rec["checks"],
+                                "check_details": rec["details"],
+                                "screenshots": [Path(p).name for p in rec["screenshots"]],
+                                "repaired": True,
+                                "repair_turns": attempt,
+                            })
+                            html = repair_html
+                            if rec["passed"]:
+                                break
         except Exception as exc:  # noqa: BLE001
             row.update({"passed": False, "score": 0.0, "error": f"{type(exc).__name__}: {exc}"})
             print(f"  ERROR {type(exc).__name__}: {exc}", flush=True)

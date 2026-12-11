@@ -5,6 +5,37 @@ returns one `index.html`, and a real Chromium page checks the result. This is
 the visual/interactive counterpart to the text and code batteries — the
 artifact has to load, move, fight, reset, and animate, not just compile.
 
+## v2 frozen suite
+
+The v2 suite lives under [`suite/`](suite/). It deliberately tests the model,
+not prompt craft:
+
+- **A0**: a short task brief, the output contract, controls, and the test API.
+- **A1**: the same brief plus one short code example.
+- No style document, no design brief, no extra art direction.
+
+Every task is hashed (`prompt_sha256`, `brief_sha256`, `example_sha256`). A
+prompt change is a **new task version**, and every cell that will be compared
+must be rerun. Do not edit a prompt mid-matrix.
+
+```sh
+python -m experiments.game_bench.cli list
+python -m experiments.game_bench.cli validate
+python -m experiments.game_bench.cli manifest --out /tmp/game-suite.json
+python -m experiments.game_bench.cli run --family brawler --level a0 --dry-run
+python -m experiments.game_bench.cli run --family brawler --level a1 --seed 1234
+python -m experiments.game_bench.cli report --markdown
+python -m experiments.game_bench.cli serve --port 8180
+python -m experiments.game_bench.cli recheck --run results/<run>
+```
+
+The GUI is read-only: it lists tasks, prompts, runs, checks, screenshots, and
+sandboxed playable artifacts. It never executes generated code server-side.
+
+The older flat `tasks.json` tasks remain for v1 compatibility. Richer briefs
+that may guide an assisted run live under [`assistant/`](assistant/); they are
+not part of the benchmark matrix.
+
 ## Tasks
 
 | id | prompt | style |

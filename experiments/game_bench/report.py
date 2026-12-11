@@ -1,0 +1,125 @@
+"""Aggregate Game Bench run reports without loading a model."""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from pathlib import Path
+from typing import Iterable, Optional
+
+
+def load_runs(root: Path | str, benchmark: str | None = None) -> list[dict]:
+    """Load every ``results/*/report.json`` under *root*, newest first."""
+    base = Path(root)
+    runs: list[dict] = []
+    if not base.is_dir():
+        return runs
+    for report_path in sorted(base.glob("*/report.json"), reverse=True):
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if benchmark and report.get("benchmark") != benchmark:
+            continue
+        report["_path"] = str(report_path.parent)
+        report["_name"] = report_path.parent.name
+        runs.append(report)
+    return runs
+
+
+def summarize(run: dict) -> dict:
+    tasks = []
+    for row in run.get("tasks") or []:
+        tid = str(row.get("id") or "")
+        family = row.get("family") or (tid.rsplit("-", 1)[0] if "-" in tid else tid)
+        level = row.get("level") or row.get("assistance") or "?"
+        usage = row.get("usage") or {}
+        tasks.append({
+            "id": tid,
+            "family": family,
+            "level": level,
+            "title": row.get("title"),
+            "passed": row.get("passed"),
+            "score": row.get("score"),
+            "checks": row.get("checks") or {},
+            "completion_tokens": usage.get("completion_tokens"),
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "wall_s": row.get("wall_s"),
+            "repair_turns": row.get("repair_turns") or 0,
+            "error": row.get("error"),
+        })
+    return {
+        "name": run.get("_name"),
+        "path": run.get("_path"),
+        "benchmark": run.get("benchmark"),
+        "checker_version": run.get("checker_version"),
+        "environment": run.get("environment") or {},
+        "model": run.get("model"),
+        "started": run.get("started"),
+        "settings": run.get("settings") or {},
+        "summary": run.get("summary") or {},
+        "tasks": tasks,
+    }
+
+
+def aggregate(runs: Iterable[dict]) -> dict:
+    runs = list(runs)
+    cells: dict[tuple, dict] = defaultdict(lambda: {
+        "runs": 0, "tasks": 0, "passed": 0, "scores": [],
+        "completion_tokens": 0, "wall_s": 0.0, "repairs": 0,
+    })
+    for run in runs:
+        summary = summarize(run)
+        for task in summary["tasks"]:
+            key = (task["family"], task["level"], summary["model"] or "?")
+            cell = cells[key]
+            cell["tasks"] += 1
+            cell["passed"] += 1 if task["passed"] else 0
+            if isinstance(task["score"], (int, float)):
+                cell["scores"].append(float(task["score"]))
+            cell["completion_tokens"] += int(task["completion_tokens"] or 0)
+            cell["wall_s"] += float(task["wall_s"] or 0.0)
+            cell["repairs"] += int(task["repair_turns"] or 0)
+    rows = []
+    for (family, level, model), cell in sorted(cells.items()):
+        tasks = max(1, cell["tasks"])
+        scores = cell["scores"]
+        rows.append({
+            "family": family,
+            "level": level,
+            "model": model,
+            "tasks": cell["tasks"],
+            "passed": cell["passed"],
+            "pass_rate": round(cell["passed"] / tasks, 4),
+            "mean_score": round(sum(scores) / len(scores), 4) if scores else None,
+            "completion_tokens": cell["completion_tokens"],
+            "wall_s": round(cell["wall_s"], 2),
+            "repair_turns": cell["repairs"],
+        })
+    return {"runs": len(list(runs)), "cells": rows}
+
+
+def markdown(agg: dict) -> str:
+    lines = [
+        "# Game Bench aggregate",
+        "",
+        f"Runs: {agg.get('runs', 0)}",
+        "",
+        "| family | level | model | tasks | pass | pass rate | mean score | tokens | wall s | repairs |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in agg.get("cells") or []:
+        lines.append(
+            f"| {row['family']} | {row['level']} | {row['model']} | "
+            f"{row['tasks']} | {row['passed']} | {row['pass_rate']:.2f} | "
+            f"{row['mean_score'] if row['mean_score'] is not None else '—'} | "
+            f"{row['completion_tokens']} | {row['wall_s']} | {row['repair_turns']} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def find_run(runs: Iterable[dict], name: str) -> Optional[dict]:
+    for run in runs:
+        if run.get("_name") == name:
+            return run
+    return None

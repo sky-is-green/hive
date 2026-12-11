@@ -1,0 +1,195 @@
+"""Command line for the frozen Game Bench suite.
+
+Examples::
+
+    python -m experiments.game_bench.cli list
+    python -m experiments.game_bench.cli validate
+    python -m experiments.game_bench.cli manifest --out /tmp/suite.json
+    python -m experiments.game_bench.cli run --family brawler --level a0 --dry-run
+    python -m experiments.game_bench.cli run --family brawler --level a1 --seed 1234
+    python -m experiments.game_bench.cli report --markdown
+    python -m experiments.game_bench.cli serve --port 8180
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Optional
+
+from experiments.game_bench import report as report_lib
+from experiments.game_bench import run as runner
+from experiments.game_bench.suite import SuiteError, load_suite
+
+HERE = Path(__file__).resolve().parent
+RESULTS = HERE / "results"
+
+
+def _suite():
+    try:
+        suite = load_suite()
+    except SuiteError as exc:
+        print(f"game-bench: {exc}", file=sys.stderr)
+        raise SystemExit(2)
+    errors = suite.validate()
+    if errors:
+        print("game-bench: suite validation failed", file=sys.stderr)
+        for error in errors:
+            print(f"  {error}", file=sys.stderr)
+        raise SystemExit(1)
+    return suite
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    suite = _suite()
+    if args.json:
+        print(json.dumps(suite.manifest(), indent=2))
+        return 0
+    print(f"suite v{suite.manifest()['suite_version']} · {len(suite.tasks())} tasks")
+    for family in suite.families.values():
+        print(f"\n{family.name}: {family.title}")
+        for task in family.tasks.values():
+            print(f"  {task.level}  {task.id:<18} {task.title}")
+    return 0
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    suite = _suite()
+    print(f"ok: {len(suite.tasks())} tasks across {len(suite.families)} families")
+    return 0
+
+
+def cmd_manifest(args: argparse.Namespace) -> int:
+    suite = _suite()
+    payload = json.dumps(suite.manifest(), indent=2) + "\n"
+    if args.out:
+        Path(args.out).write_text(payload, encoding="utf-8")
+        print(args.out)
+    else:
+        print(payload, end="")
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    suite = _suite()
+    selected = suite.select(family=args.family or None,
+                            level=args.level or None,
+                            task_id=args.task or None)
+    if not selected:
+        print("game-bench: no matching tasks", file=sys.stderr)
+        return 2
+    argv = ["--suite"]
+    if args.family:
+        argv += ["--family", args.family]
+    if args.level:
+        argv += ["--level", args.level]
+    if args.task:
+        argv += ["--task", args.task]
+    if args.dry_run:
+        argv.append("--dry-run")
+    for flag, value in (
+        ("--seed", args.seed), ("--repairs", args.repairs),
+        ("--out", args.out), ("--base-url", args.base_url),
+        ("--model", args.model), ("--max-tokens", args.max_tokens),
+        ("--temperature", args.temperature), ("--thinking", args.thinking),
+        ("--timeout", args.timeout),
+    ):
+        if value is not None:
+            argv += [flag, str(value)]
+    if args.no_check:
+        argv.append("--no-check")
+    return runner.main(argv)
+
+
+def cmd_recheck(args: argparse.Namespace) -> int:
+    from experiments.game_bench import recheck
+    argv = ["--run", args.run]
+    if not args.legacy:
+        argv.append("--suite")
+    return recheck.main(argv)
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    runs = report_lib.load_runs(
+        args.results, benchmark=None if args.all else "hive-game-bench-v2")
+    agg = report_lib.aggregate(runs)
+    if args.json:
+        print(json.dumps(agg, indent=2))
+    else:
+        print(report_lib.markdown(agg), end="")
+    if args.out:
+        Path(args.out).write_text(
+            json.dumps(agg, indent=2) + "\n" if args.json
+            else report_lib.markdown(agg), encoding="utf-8")
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    from experiments.game_bench import gui
+    return gui.main(["--host", args.host, "--port", str(args.port),
+                     "--results", args.results])
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="python -m experiments.game_bench.cli", description=__doc__)
+    sub = ap.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("list", help="list families, levels, and tasks")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_list)
+
+    p = sub.add_parser("validate", help="validate the frozen task suite")
+    p.set_defaults(func=cmd_validate)
+
+    p = sub.add_parser("manifest", help="print or write the frozen suite manifest")
+    p.add_argument("--out", default="")
+    p.set_defaults(func=cmd_manifest)
+
+    p = sub.add_parser("run", help="generate and check suite tasks")
+    p.add_argument("--family", default="", help="brawler/fighter/platformer/shmup")
+    p.add_argument("--level", default="", help="assistance level (A0/A1)")
+    p.add_argument("--task", default="", help="one task id")
+    p.add_argument("--seed", type=int, default=1234)
+    p.add_argument("--repairs", type=int, default=0)
+    p.add_argument("--out", default="")
+    p.add_argument("--base-url", default=None)
+    p.add_argument("--model", default=None)
+    p.add_argument("--max-tokens", type=int, default=None)
+    p.add_argument("--temperature", type=float, default=None)
+    p.add_argument("--thinking", default=None, choices=("high", "off"))
+    p.add_argument("--timeout", type=float, default=None)
+    p.add_argument("--no-check", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("recheck", help="re-run Chromium checks on an existing run")
+    p.add_argument("--run", required=True)
+    p.add_argument("--legacy", action="store_true",
+                   help="use tasks.json instead of the frozen suite")
+    p.set_defaults(func=cmd_recheck)
+
+    p = sub.add_parser("report", help="aggregate existing run reports")
+    p.add_argument("--results", default=str(RESULTS))
+    p.add_argument("--all", action="store_true",
+                   help="include legacy v1 runs; default is the frozen v2 suite")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", default="")
+    p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("serve", help="run the local read-only GUI")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8180)
+    p.add_argument("--results", default=str(RESULTS))
+    p.set_defaults(func=cmd_serve)
+    return ap
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

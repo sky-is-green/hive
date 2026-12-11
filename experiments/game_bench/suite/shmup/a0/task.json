@@ -1,0 +1,17 @@
+{
+  "id": "shmup-a0",
+  "family": "shmup",
+  "level": "A0",
+  "title": "Vertical shooter \u2014 zero-shot",
+  "brief": "brief.md",
+  "example": null,
+  "checker": {
+    "move_key": "ArrowRight",
+    "action_key": "j",
+    "action_field": "shots",
+    "effect": "score",
+    "effect_move": false
+  },
+  "max_tokens": 98304,
+  "temperature": 0.7
+}

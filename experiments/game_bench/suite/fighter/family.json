@@ -1,0 +1,14 @@
+{
+  "name": "fighter",
+  "title": "1v1 fighter",
+  "description": "Stylised 1v1 fighting game: movement, punches, kicks, block, rounds, timer, AI.",
+  "required_disciplines": [
+    "design",
+    "mechanics",
+    "level",
+    "art",
+    "ui",
+    "qa"
+  ],
+  "rubric": "rubric.md"
+}

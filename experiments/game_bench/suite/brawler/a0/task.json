@@ -1,0 +1,17 @@
+{
+  "id": "brawler-a0",
+  "family": "brawler",
+  "level": "A0",
+  "title": "2D brawler \u2014 zero-shot",
+  "brief": "brief.md",
+  "example": null,
+  "checker": {
+    "move_key": "ArrowRight",
+    "action_key": "j",
+    "action_field": "attacks",
+    "effect": "hits",
+    "effect_move": true
+  },
+  "max_tokens": 98304,
+  "temperature": 0.7
+}

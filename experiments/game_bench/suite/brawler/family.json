@@ -1,0 +1,14 @@
+{
+  "name": "brawler",
+  "title": "2D brawler",
+  "description": "Side-scrolling arcade beat-'em-up: movement, attacks, enemies, health, score, win/lose.",
+  "required_disciplines": [
+    "design",
+    "mechanics",
+    "level",
+    "art",
+    "ui",
+    "qa"
+  ],
+  "rubric": "rubric.md"
+}

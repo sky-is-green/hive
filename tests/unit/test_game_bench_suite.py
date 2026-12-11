@@ -1,0 +1,171 @@
+"""Game Bench v2 suite, CLI, report, and read-only GUI contracts."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from experiments.game_bench import cli, report
+from experiments.game_bench.gui import create_app
+from experiments.game_bench.suite import SuiteError, load_suite
+
+
+def test_suite_loads_four_families_and_eight_tasks():
+    suite = load_suite()
+    assert set(suite.families) == {"brawler", "fighter", "platformer", "shmup"}
+    assert len(suite.tasks()) == 8
+    assert suite.validate() == []
+
+
+def test_a0_is_minimal_and_a1_adds_exactly_the_example():
+    suite = load_suite()
+    for family in suite.families.values():
+        a0 = next(t for t in family.tasks.values() if t.level == "A0")
+        a1 = next(t for t in family.tasks.values() if t.level == "A1")
+        assert "One minimal example" not in a0.prompt
+        assert "One minimal example" in a1.prompt
+        assert a0.prompt_sha256 != a1.prompt_sha256
+        assert a0.example_sha256 == ""
+        assert a1.example_sha256
+        example = (suite.root / family.name / "example.html").read_text(encoding="utf-8")
+        from experiments.game_bench.suite import _example_section
+        assert a1.prompt.replace(_example_section(example), "") == a0.prompt
+
+
+def test_prompt_hashes_are_stable():
+    first = {t.id: t.prompt_sha256 for t in load_suite().tasks()}
+    second = {t.id: t.prompt_sha256 for t in load_suite().tasks()}
+    assert first == second
+    assert all(len(sha) == 64 for sha in first.values())
+
+
+def test_manifest_is_frozen_and_has_no_prompts():
+    manifest = load_suite().manifest()
+    assert manifest["suite_version"] == 2
+    assert manifest["task_count"] == 8
+    dumped = json.dumps(manifest)
+    assert "window.__hive" not in dumped
+    assert all("prompt_sha256" in task for family in manifest["families"].values()
+               for task in family["tasks"])
+
+
+def test_cli_list_validate_and_dry_run(capsys):
+    assert cli.main(["list"]) == 0
+    out = capsys.readouterr().out
+    assert "brawler-a0" in out and "shmup-a1" in out
+    assert cli.main(["validate"]) == 0
+    assert "ok: 8 tasks" in capsys.readouterr().out
+    assert cli.main(["run", "--family", "brawler", "--level", "a0",
+                     "--dry-run"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["tasks"][0]["id"] == "brawler-a0"
+    assert payload["tasks"][0]["provided"] == ["brief"]
+
+
+def test_report_aggregates_by_family_and_level(tmp_path):
+    run = tmp_path / "run-a"
+    run.mkdir()
+    (run / "report.json").write_text(json.dumps({
+        "benchmark": "hive-game-bench-v2",
+        "model": "test-model",
+        "settings": {"seed": 1234},
+        "summary": {"passed": 1, "total": 1},
+        "tasks": [{
+            "id": "brawler-a0",
+            "family": "brawler",
+            "level": "A0",
+            "passed": True,
+            "score": 1.0,
+            "usage": {"completion_tokens": 100},
+            "wall_s": 2.0,
+            "checks": {"loads": True},
+        }],
+    }))
+    runs = report.load_runs(tmp_path)
+    assert len(runs) == 1
+    agg = report.aggregate(runs)
+    assert agg["runs"] == 1
+    cell = agg["cells"][0]
+    assert (cell["family"], cell["level"], cell["model"]) == (
+        "brawler", "A0", "test-model")
+    assert cell["passed"] == 1 and cell["pass_rate"] == 1.0
+    assert cell["completion_tokens"] == 100
+    assert "brawler" in report.markdown(agg)
+
+
+def test_gui_lists_suite_and_run_artifacts_without_execution(tmp_path):
+    run = tmp_path / "run-a"
+    task = run / "brawler-a0"
+    task.mkdir(parents=True)
+    (task / "index.html").write_text("<html>game</html>", encoding="utf-8")
+    (task / "screenshot.png").write_bytes(b"png")
+    (run / "report.json").write_text(json.dumps({
+        "model": "test-model",
+        "started": "2026-12-11T00:00:00Z",
+        "summary": {"passed": 1, "total": 1},
+        "tasks": [{"id": "brawler-a0", "passed": True, "score": 1.0,
+                   "checks": {"loads": True}, "usage": {}}],
+    }))
+    client = TestClient(create_app(results_root=tmp_path))
+    assert client.get("/health").status_code == 200
+    suite = client.get("/api/suite").json()
+    assert suite["task_count"] == 8
+    runs = client.get("/api/runs").json()
+    assert runs[0]["name"] == "run-a"
+    detail = client.get("/api/run/run-a").json()
+    assert detail["tasks"][0]["id"] == "brawler-a0"
+    game = client.get("/game/run-a/brawler-a0")
+    assert game.status_code == 200
+    assert game.text == "<html>game</html>"
+    assert client.get("/artifact/run-a/brawler-a0/screenshot.png").status_code == 200
+    assert client.get("/artifact/run-a/../../etc/passwd").status_code == 404
+
+
+def test_showcase_builder_rebuilds_from_a_run(tmp_path):
+    from experiments.game_bench import make_showcase
+
+    run = tmp_path / "run-a"
+    task = run / "brawler-1shot"
+    task.mkdir(parents=True)
+    (task / "index.html").write_text("<html>game</html>", encoding="utf-8")
+    (task / "screenshot.png").write_bytes(b"png")
+    (run / "report.json").write_text(json.dumps({
+        "benchmark": "hive-game-bench-v1",
+        "tasks": [{"id": "brawler-1shot", "passed": True, "score": 1.0,
+                   "checks": {"loads": True}}],
+    }))
+    (run / "summary.md").write_text("# summary\n", encoding="utf-8")
+    out = tmp_path / "showcase"
+    assert make_showcase.main(["--run", str(run), "--out", str(out)]) == 0
+    assert (out / "index.html").is_file()
+    assert (out / "brawler-1shot.html").read_text(encoding="utf-8") == "<html>game</html>"
+    assert (out / "brawler-1shot.png").is_file()
+    assert (out / "results.json").is_file()
+    assert "brawler" in (out / "index.html").read_text(encoding="utf-8")
+
+
+def test_suite_rejects_an_a0_with_an_example(tmp_path):
+    family = tmp_path / "broken"
+    (family / "a0").mkdir(parents=True)
+    (family / "a1").mkdir()
+    (family / "family.json").write_text(json.dumps({
+        "name": "broken", "title": "Broken", "description": "",
+        "required_disciplines": ["mechanics"],
+    }))
+    (family / "brief.md").write_text("# Broken\n{{EXAMPLE_SECTION}}\n")
+    (family / "example.html").write_text("<html></html>")
+    (family / "rubric.md").write_text("# rubric\n")
+    base = {"family": "broken", "title": "Broken", "brief": "brief.md",
+            "example": "example.html", "checker": {
+                "move_key": "d", "action_key": "j",
+                "action_field": "attacks", "effect": "hits"},
+            "max_tokens": 10, "temperature": 0.7}
+    (family / "a0" / "task.json").write_text(json.dumps(
+        {**base, "id": "broken-a0", "level": "A0"}))
+    (family / "a1" / "task.json").write_text(json.dumps(
+        {**base, "id": "broken-a1", "level": "A1"}))
+    with pytest.raises(SuiteError, match="A0 must not have an example"):
+        load_suite(tmp_path)

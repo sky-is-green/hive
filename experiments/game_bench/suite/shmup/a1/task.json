@@ -1,0 +1,17 @@
+{
+  "id": "shmup-a1",
+  "family": "shmup",
+  "level": "A1",
+  "title": "Vertical shooter \u2014 one example",
+  "brief": "brief.md",
+  "example": "example.html",
+  "checker": {
+    "move_key": "ArrowRight",
+    "action_key": "j",
+    "action_field": "shots",
+    "effect": "score",
+    "effect_move": false
+  },
+  "max_tokens": 98304,
+  "temperature": 0.7
+}

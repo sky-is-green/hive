@@ -5,7 +5,37 @@ The game battery asks a model to build a playable browser game in one
 the code and reasoning batteries: the artifact must load, accept input, change
 state, reset, and animate.
 
-The tasks live in [`experiments/game_bench/`](../experiments/game_bench/):
+The tasks live in [`experiments/game_bench/`](../experiments/game_bench/).
+
+## v2: frozen minimal suite
+
+The v2 suite under `experiments/game_bench/suite/` tests the model, not prompt
+craft. Each family has two frozen tasks:
+
+- **A0**: a short brief, the output contract, controls, and the test API.
+- **A1**: the same brief plus one short code example.
+
+There is no design document or art-direction prompt in the benchmark. Every
+task is hashed; a prompt change is a new task version and requires rerunning
+every compared cell.
+
+```sh
+python -m experiments.game_bench.cli list
+python -m experiments.game_bench.cli validate
+python -m experiments.game_bench.cli run --family brawler --level a0 --dry-run
+python -m experiments.game_bench.cli report --markdown
+python -m experiments.game_bench.cli serve --port 8180
+```
+
+The local GUI lists tasks, prompts, runs, checks, screenshots, and sandboxed
+playable artifacts. It never executes generated code server-side.
+
+The older v1 tasks remain in `tasks.json` for compatibility. Richer
+assistant-controller briefs live under
+[`assistant/`](../experiments/game_bench/assistant/); they are not part of the
+benchmark matrix.
+
+## v1 tasks
 
 | id | style |
 |---|---|

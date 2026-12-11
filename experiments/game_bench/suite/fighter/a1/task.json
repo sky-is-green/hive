@@ -1,0 +1,17 @@
+{
+  "id": "fighter-a1",
+  "family": "fighter",
+  "level": "A1",
+  "title": "2D fighter \u2014 one example",
+  "brief": "brief.md",
+  "example": "example.html",
+  "checker": {
+    "move_key": "d",
+    "action_key": "j",
+    "action_field": "attacks",
+    "effect": "hits",
+    "effect_move": true
+  },
+  "max_tokens": 98304,
+  "temperature": 0.7
+}

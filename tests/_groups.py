@@ -56,7 +56,7 @@ PLATFORM = (
 RESEARCH = (
     "test_ablation", "test_training", "test_research_queue", "test_golden",
     "test_ground_truth", "test_human_label", "test_labeling", "test_comb_hive",
-    "test_model_matrix", "test_optimization",
+    "test_model_matrix", "test_optimization", "test_game_bench",
 )
 SLOW = frozenset({
     "test_stack_residency", "test_fit_gpu_layers", "test_protocol",

@@ -1,0 +1,14 @@
+{
+  "name": "platformer",
+  "title": "One-screen platformer",
+  "description": "One-screen platformer: movement, jumps, coins, a goal door, lives, win/lose.",
+  "required_disciplines": [
+    "design",
+    "mechanics",
+    "level",
+    "art",
+    "ui",
+    "qa"
+  ],
+  "rubric": "rubric.md"
+}

@@ -1,0 +1,14 @@
+{
+  "name": "shmup",
+  "title": "Vertical shooter",
+  "description": "Vertical shoot-'em-up: movement, firing, waves, lives, score, power-up.",
+  "required_disciplines": [
+    "design",
+    "mechanics",
+    "level",
+    "art",
+    "ui",
+    "qa"
+  ],
+  "rubric": "rubric.md"
+}
