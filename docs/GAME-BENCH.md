@@ -43,8 +43,8 @@ produces a different label. `rubric` stores human 0–3 scores separately from
 the checker (`rubric-<reviewer>.json`) and aggregates them with inter-rater
 agreement. `export` emits one JSONL row per task, including model/runtime
 identity, prompt and HTML hashes, checks, failure category, and usage, plus a
-manifest with the file hash. `compare` pivots results by family/level with one
-column per model. `discipline` summarizes keyboard input, restart/reset,
+manifest with the file hash; pass `--model` for a per-model file. `compare`
+pivots results by family/level with one column per model. `discipline` summarizes keyboard input, restart/reset,
 packaging, and measured FPS; FPS is diagnostic, not a gate.
 
 First frozen matrix (`2026-12-11` arcade, `2026-12-12` puzzle/narrative; 3

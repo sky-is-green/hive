@@ -74,14 +74,23 @@ def rows_for_run(run_dir: Path | str) -> list[dict]:
 
 
 def export_results(results_root: Path | str, out_path: Path | str,
-                   benchmark: Optional[str] = "hive-game-bench-v2") -> dict:
+                   benchmark: Optional[str] = "hive-game-bench-v2",
+                   models: Optional[Iterable[str]] = None) -> dict:
     results = Path(results_root)
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     runs = report_lib.load_runs(results, benchmark=benchmark)
+    wanted = {str(item) for item in (models or []) if str(item)}
     rows = []
+    used_runs = []
     for run in runs:
-        rows.extend(rows_for_run(Path(run["_path"])))
+        run_rows = rows_for_run(Path(run["_path"]))
+        if wanted:
+            run_rows = [row for row in run_rows
+                        if str(row.get("model")) in wanted]
+        if run_rows:
+            rows.extend(run_rows)
+            used_runs.append(run["_name"])
     with out.open("w", encoding="utf-8") as handle:
         for row in rows:
             handle.write(json.dumps(row, sort_keys=True) + "\n")
@@ -89,7 +98,8 @@ def export_results(results_root: Path | str, out_path: Path | str,
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "output": str(out),
         "benchmark": benchmark,
-        "runs": [run["_name"] for run in runs],
+        "runs": used_runs,
+        "filter_models": sorted(wanted) if wanted else None,
         "tasks": len(rows),
         "models": sorted({str(row.get("model")) for row in rows if row.get("model")}),
         "checker_versions": sorted({str(row.get("checker_version"))
@@ -109,9 +119,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--out", default="experiments/game_bench/results/export/game-bench.jsonl")
     ap.add_argument("--all", action="store_true",
                     help="include legacy v1 runs; default is v2 only")
+    ap.add_argument("--model", default="",
+                    help="comma-separated model labels to include")
     args = ap.parse_args(argv)
+    models = {item.strip() for item in args.model.split(",") if item.strip()}
     manifest = export_results(args.results, args.out,
-                              benchmark=None if args.all else "hive-game-bench-v2")
+                              benchmark=None if args.all else "hive-game-bench-v2",
+                              models=models or None)
     print(json.dumps(manifest, indent=2))
     return 0
 

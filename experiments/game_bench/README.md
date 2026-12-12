@@ -48,7 +48,8 @@ each artifact as `rubric-<reviewer>.json` and aggregated separately; they never
 change a checker result. `stability` reruns the deterministic checks N times
 and fails if any label changes. `export` writes one JSONL row per task with
 model/runtime identity, prompt and HTML hashes, checks, failure category, and
-usage, plus a manifest next to the output file. `compare` pivots across-seed
+usage, plus a manifest next to the output file. Use `export --model facet` (or
+another label) to write a per-model file. `compare` pivots across-seed
 results by family/level with one column per model. `discipline` summarizes the
 contract-backed keyboard, restart/reset, and packaging checks, plus measured
 FPS. Keyboard and QA are required by the briefs; FPS is diagnostic because the

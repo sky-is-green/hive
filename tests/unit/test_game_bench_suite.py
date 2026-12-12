@@ -191,6 +191,10 @@ def test_export_emits_stable_rows_and_manifest(tmp_path):
     assert manifest["models"] == ["test-model"]
     assert json.loads(out.read_text(encoding="utf-8").splitlines()[0])["seed"] == 1234
 
+    empty = export.export_results(tmp_path, tmp_path / "none.jsonl",
+                                  models=["other-model"])
+    assert empty["tasks"] == 0 and empty["runs"] == []
+
 
 def test_compare_pivots_models_by_family_and_level(tmp_path):
     for model, passed in (("model-a", True), ("model-b", False)):

@@ -142,8 +142,12 @@ def cmd_rubric(args: argparse.Namespace) -> int:
 
 def cmd_export(args: argparse.Namespace) -> int:
     from experiments.game_bench import export
-    return export.main(["--results", args.results, "--out", args.out]
-                       + (["--all"] if args.all else []))
+    argv = ["--results", args.results, "--out", args.out]
+    if args.all:
+        argv.append("--all")
+    if args.model:
+        argv += ["--model", args.model]
+    return export.main(argv)
 
 
 def cmd_report(args: argparse.Namespace) -> int:
@@ -250,6 +254,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default=str(RESULTS / "export" / "game-bench.jsonl"))
     p.add_argument("--all", action="store_true",
                    help="include legacy v1 runs")
+    p.add_argument("--model", default="",
+                   help="comma-separated model labels to include")
     p.set_defaults(func=cmd_export)
 
     p = sub.add_parser("report", help="aggregate existing run reports")
