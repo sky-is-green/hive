@@ -12,7 +12,7 @@ not prompt craft:
 
 - **A0**: a short task brief, the output contract, controls, and the test API.
 - **A1**: the same brief plus one short code example.
-- Families: brawler, fighter, platformer, puzzle, shmup.
+- Families: brawler, fighter, platformer, puzzle, narrative, shmup.
 - No style document, no design brief, no extra art direction.
 
 Every task is hashed (`prompt_sha256`, `brief_sha256`, `example_sha256`). A

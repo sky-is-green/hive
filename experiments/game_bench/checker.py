@@ -26,7 +26,7 @@ except Exception as exc:  # noqa: BLE001
 else:
     _PLAYWRIGHT_ERROR = ""
 
-CHECKER_VERSION = "2.4"
+CHECKER_VERSION = "2.5"
 
 CORE_CHECKS = ("loads", "canvas", "api", "initial", "move", "action", "effect", "no_errors", "no_external")
 QUALITY_CHECKS = ("reset", "animates")
@@ -68,8 +68,9 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
         raise RuntimeError(f"Playwright is not available: {_PLAYWRIGHT_ERROR}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    checks = {name: False for name in ALL_CHECKS}
-    if spec.get("spawn_safe"):
+    skipped = set(spec.get("skip_checks") or ())
+    checks = {name: False for name in ALL_CHECKS if name not in skipped}
+    if spec.get("spawn_safe") and "spawn_safe" not in skipped:
         checks["spawn_safe"] = False
     details: dict[str, Any] = {}
     console_errors: list[str] = []
@@ -152,6 +153,12 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
                 )
                 if spec.get("effect") == "jump":
                     checks["initial"] = player_ok and "coinsTotal" in initial_state
+                elif spec.get("effect") == "choice":
+                    choices = initial_state.get("choices")
+                    checks["initial"] = (
+                        isinstance(choices, list) and len(choices) >= 2
+                        and isinstance(initial_state.get("scene"), str)
+                    )
                 elif spec.get("effect") == "push":
                     boxes = initial_state.get("boxes")
                     goals = initial_state.get("goals")
@@ -175,32 +182,33 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
         # Move: sample through the hold. Combat knockback or a spawn hazard can
         # move the player backward after a correct rightward input, so the
         # final position alone is not evidence that the control failed.
-        try:
-            before_x = float(_dig(initial_state, "player.x", 0) or 0)
-            samples: list[float] = []
-            page.keyboard.down(move_key)
-            for _ in range(10):
-                page.wait_for_timeout(100)
-                try:
-                    samples.append(float(_dig(_state(page), "player.x", before_x) or before_x))
-                except Exception:  # noqa: BLE001 - a game may be between frames
-                    pass
-            page.keyboard.up(move_key)
-            page.wait_for_timeout(100)
-            moved = _state(page)
-            after_x = float(_dig(moved, "player.x", before_x) or before_x)
-            direction = str(spec.get("move_direction", "right"))
-            peak = max(samples) if direction == "right" else min(samples)
-            threshold = float(spec.get("move_threshold", 2))
-            details["move"] = {"before": before_x, "peak": peak, "after": after_x,
-                               "samples": samples, "direction": direction,
-                               "threshold": threshold}
-            checks["move"] = (peak > before_x + threshold if direction == "right"
-                              else peak < before_x - threshold)
-        except Exception as exc:  # noqa: BLE001
-            details["move_error"] = str(exc)[:200]
+        if "move" not in skipped:
+          try:
+              before_x = float(_dig(initial_state, "player.x", 0) or 0)
+              samples: list[float] = []
+              page.keyboard.down(move_key)
+              for _ in range(10):
+                  page.wait_for_timeout(100)
+                  try:
+                      samples.append(float(_dig(_state(page), "player.x", before_x) or before_x))
+                  except Exception:  # noqa: BLE001 - a game may be between frames
+                      pass
+              page.keyboard.up(move_key)
+              page.wait_for_timeout(100)
+              moved = _state(page)
+              after_x = float(_dig(moved, "player.x", before_x) or before_x)
+              direction = str(spec.get("move_direction", "right"))
+              peak = max(samples) if direction == "right" else min(samples)
+              threshold = float(spec.get("move_threshold", 2))
+              details["move"] = {"before": before_x, "peak": peak, "after": after_x,
+                                 "samples": samples, "direction": direction,
+                                 "threshold": threshold}
+              checks["move"] = (peak > before_x + threshold if direction == "right"
+                                else peak < before_x - threshold)
+          except Exception as exc:  # noqa: BLE001
+              details["move_error"] = str(exc)[:200]
 
-        # Action counter.
+        # Action counter (or a choice for narrative tasks).
         try:
             y_samples = []
             for _ in range(6):
@@ -213,10 +221,21 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
                 if effect == "jump":
                     y_samples.append(float(_dig(_state(page), "player.y", 0) or 0))
             acted = _state(page)
-            before_a = int(_dig(initial_state, action_field, 0) or 0)
-            after_a = int(_dig(acted, action_field, 0) or 0)
-            details["action"] = {"field": action_field, "before": before_a, "after": after_a, "y_samples": y_samples}
-            checks["action"] = after_a > before_a
+            if effect == "choice":
+                before_hist = initial_state.get("history") or []
+                after_hist = acted.get("history") or []
+                details["action"] = {"kind": "choice",
+                                     "history_before": len(before_hist),
+                                     "history_after": len(after_hist),
+                                     "chosen": acted.get("chosen")}
+                checks["action"] = (len(after_hist) > len(before_hist)
+                                    or acted.get("chosen") != initial_state.get("chosen"))
+            else:
+                before_a = int(_dig(initial_state, action_field, 0) or 0)
+                after_a = int(_dig(acted, action_field, 0) or 0)
+                details["action"] = {"field": action_field, "before": before_a,
+                                     "after": after_a, "y_samples": y_samples}
+                checks["action"] = after_a > before_a
         except Exception as exc:  # noqa: BLE001
             details["action_error"] = str(exc)[:200]
 
@@ -260,6 +279,16 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
                 y1 = float(_dig(final_state, "player.y", 0) or 0)
                 details["effect"] = {"kind": "jump", "y_before": y0, "y_after": y1, "y_samples": y_samples}
                 checks["effect"] = any(abs(y - y0) > 1 for y in y_samples) or abs(y1 - y0) > 1
+            elif effect == "choice":
+                hist0 = initial_state.get("history") or []
+                hist1 = final_state.get("history") or []
+                details["effect"] = {"kind": "choice",
+                                     "chosen": final_state.get("chosen"),
+                                     "scene": final_state.get("scene"),
+                                     "history": [len(hist0), len(hist1)]}
+                checks["effect"] = (len(hist1) > len(hist0)
+                                    or final_state.get("chosen") != initial_state.get("chosen")
+                                    or final_state.get("scene") != initial_state.get("scene"))
             elif effect == "push":
                 boxes0 = initial_state.get("boxes") or []
                 boxes1 = final_state.get("boxes") or []
@@ -310,6 +339,11 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
             hp_ok = float(_dig(reset_state, "player.hp", -1) or -1) == float(_dig(reset_state, "player.maxHp", -2) or -2)
             counters = [action_field, "hits", "score"]
             zero_ok = all(int(_dig(reset_state, k, 0) or 0) == 0 for k in counters if k != "score")
+            if effect == "choice":
+                hp_ok = (reset_state.get("scene") == initial_state.get("scene")
+                         and reset_state.get("chosen") in (None, initial_state.get("chosen"))
+                         and len(reset_state.get("history") or []) == 0)
+                zero_ok = True
             if effect == "push":
                 def _box_set(rows):
                     return sorted((int(row.get("x", 0)), int(row.get("y", 0)))
@@ -352,7 +386,8 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
         context.close()
         browser.close()
 
-    passed = all(checks[k] for k in CORE_CHECKS) and checks.get("spawn_safe", True)
+    passed = all(checks[k] for k in CORE_CHECKS if k in checks) \
+        and checks.get("spawn_safe", True)
     score = round(sum(1 for k in checks if checks[k]) / len(checks), 4)
     record = {
         "task_id": spec.get("id"),

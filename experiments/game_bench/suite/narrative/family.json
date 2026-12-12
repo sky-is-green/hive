@@ -1,0 +1,14 @@
+{
+  "name": "narrative",
+  "title": "Branching narrative",
+  "description": "One-screen visual-novel scene: choices, branching state, history, reset, end state.",
+  "required_disciplines": [
+    "design",
+    "mechanics",
+    "level",
+    "art",
+    "ui",
+    "qa"
+  ],
+  "rubric": "rubric.md"
+}

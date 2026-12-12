@@ -14,7 +14,7 @@ craft. Each family has two frozen tasks:
 
 - **A0**: a short brief, the output contract, controls, and the test API.
 - **A1**: the same brief plus one short code example.
-- Families: brawler, fighter, platformer, puzzle, shmup.
+- Families: brawler, fighter, platformer, puzzle, narrative, shmup.
 
 There is no design document or art-direction prompt in the benchmark. Every
 task is hashed; a prompt change is a new task version and requires rerunning

@@ -1,0 +1,20 @@
+{
+  "id": "narrative-a0",
+  "family": "narrative",
+  "level": "A0",
+  "title": "Branching narrative \u2014 zero-shot",
+  "brief": "brief.md",
+  "example": null,
+  "checker": {
+    "move_key": "ArrowRight",
+    "action_key": "1",
+    "action_field": "history",
+    "effect": "choice",
+    "effect_move": false,
+    "skip_checks": [
+      "move"
+    ]
+  },
+  "max_tokens": 98304,
+  "temperature": 0.7
+}

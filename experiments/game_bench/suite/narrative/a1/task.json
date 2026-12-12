@@ -1,0 +1,20 @@
+{
+  "id": "narrative-a1",
+  "family": "narrative",
+  "level": "A1",
+  "title": "Branching narrative \u2014 one example",
+  "brief": "brief.md",
+  "example": "example.html",
+  "checker": {
+    "move_key": "ArrowRight",
+    "action_key": "1",
+    "action_field": "history",
+    "effect": "choice",
+    "effect_move": false,
+    "skip_checks": [
+      "move"
+    ]
+  },
+  "max_tokens": 98304,
+  "temperature": 0.7
+}
