@@ -83,6 +83,7 @@ def summarize(run: dict) -> dict:
             "family": family,
             "level": level,
             "title": row.get("title"),
+            "prompt_sha256": row.get("prompt_sha256"),
             "passed": row.get("passed"),
             "score": row.get("score"),
             "checks": row.get("checks") or {},

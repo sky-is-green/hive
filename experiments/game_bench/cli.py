@@ -147,6 +147,10 @@ def cmd_export(args: argparse.Namespace) -> int:
         argv.append("--all")
     if args.model:
         argv += ["--model", args.model]
+    if args.family:
+        argv += ["--family", args.family]
+    if args.split:
+        argv += ["--split", args.split]
     return export.main(argv)
 
 
@@ -163,6 +167,40 @@ def cmd_report(args: argparse.Namespace) -> int:
             json.dumps(agg, indent=2) + "\n" if args.json
             else report_lib.markdown(agg), encoding="utf-8")
     return 0
+
+
+def cmd_handoff(args: argparse.Namespace) -> int:
+    from experiments.game_bench import handoff
+    return handoff.main([
+        "--results", args.results, "--out", args.out,
+        "--gate-dir", args.gate_dir, "--split", args.split,
+    ])
+
+
+def cmd_medic(args: argparse.Namespace) -> int:
+    from experiments.game_bench import medic
+    argv = [
+        "--results", args.results, "--out", args.out,
+        "--base-url", args.base_url, "--teacher-model", args.teacher_model,
+        "--temperature", str(args.temperature),
+        "--teacher-seed", str(args.teacher_seed),
+        "--max-tokens", str(args.max_tokens),
+        "--max-attempts", str(args.max_attempts),
+    ]
+    if args.run:
+        argv += ["--run", args.run]
+    if args.task:
+        argv += ["--task", args.task]
+    return medic.main(argv)
+
+
+def cmd_freeze(args: argparse.Namespace) -> int:
+    from experiments.game_bench import freeze
+    argv = ["--results", args.results, "--out", args.out,
+            "--families", args.families]
+    if args.expect_passed >= 0:
+        argv += ["--expect-passed", str(args.expect_passed)]
+    return freeze.main(argv)
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
@@ -256,6 +294,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="include legacy v1 runs")
     p.add_argument("--model", default="",
                    help="comma-separated model labels to include")
+    p.add_argument("--family", default="",
+                   help="comma-separated families to include")
+    p.add_argument("--split", default="",
+                   help="split label to stamp on every row")
     p.set_defaults(func=cmd_export)
 
     p = sub.add_parser("report", help="aggregate existing run reports")
@@ -267,6 +309,34 @@ def build_parser() -> argparse.ArgumentParser:
                    help="markdown is the default; kept for explicit scripts")
     p.add_argument("--out", default="")
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("handoff", help="assemble the Game Medic handoff directory")
+    p.add_argument("--results", default=str(RESULTS))
+    p.add_argument("--out", required=True)
+    p.add_argument("--gate-dir", default="")
+    p.add_argument("--split", default="test")
+    p.set_defaults(func=cmd_handoff)
+
+    p = sub.add_parser("medic", help="run the Game Medic teacher repair contract")
+    p.add_argument("--results", default=str(RESULTS))
+    p.add_argument("--out", required=True)
+    p.add_argument("--base-url",
+                   default="http://127.0.0.1:8080/v1/chat/completions")
+    p.add_argument("--teacher-model", default="facet")
+    p.add_argument("--temperature", type=float, default=0.1)
+    p.add_argument("--teacher-seed", type=int, default=7001)
+    p.add_argument("--max-tokens", type=int, default=8192)
+    p.add_argument("--max-attempts", type=int, default=3)
+    p.add_argument("--run", default="")
+    p.add_argument("--task", default="")
+    p.set_defaults(func=cmd_medic)
+
+    p = sub.add_parser("freeze", help="write a checker-version freeze artifact")
+    p.add_argument("--results", default=str(RESULTS))
+    p.add_argument("--out", default="experiments/game_bench/FROZEN-2.6.json")
+    p.add_argument("--families", default="brawler,fighter,platformer,shmup")
+    p.add_argument("--expect-passed", type=int, default=-1)
+    p.set_defaults(func=cmd_freeze)
 
     p = sub.add_parser("compare", help="pivot family/level results by model")
     p.add_argument("--results", default=str(RESULTS))

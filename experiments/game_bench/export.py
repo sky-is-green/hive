@@ -75,12 +75,15 @@ def rows_for_run(run_dir: Path | str) -> list[dict]:
 
 def export_results(results_root: Path | str, out_path: Path | str,
                    benchmark: Optional[str] = "hive-game-bench-v2",
-                   models: Optional[Iterable[str]] = None) -> dict:
+                   models: Optional[Iterable[str]] = None,
+                   families: Optional[Iterable[str]] = None,
+                   split: Optional[str] = None) -> dict:
     results = Path(results_root)
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     runs = report_lib.load_runs(results, benchmark=benchmark)
     wanted = {str(item) for item in (models or []) if str(item)}
+    wanted_families = {str(item) for item in (families or []) if str(item)}
     rows = []
     used_runs = []
     for run in runs:
@@ -88,6 +91,11 @@ def export_results(results_root: Path | str, out_path: Path | str,
         if wanted:
             run_rows = [row for row in run_rows
                         if str(row.get("model")) in wanted]
+        if wanted_families:
+            run_rows = [row for row in run_rows
+                        if str(row.get("family")) in wanted_families]
+        if split:
+            run_rows = [{**row, "split": split} for row in run_rows]
         if run_rows:
             rows.extend(run_rows)
             used_runs.append(run["_name"])
@@ -100,6 +108,8 @@ def export_results(results_root: Path | str, out_path: Path | str,
         "benchmark": benchmark,
         "runs": used_runs,
         "filter_models": sorted(wanted) if wanted else None,
+        "filter_families": sorted(wanted_families) if wanted_families else None,
+        "split": split,
         "tasks": len(rows),
         "models": sorted({str(row.get("model")) for row in rows if row.get("model")}),
         "checker_versions": sorted({str(row.get("checker_version"))
@@ -121,11 +131,18 @@ def main(argv: Optional[list[str]] = None) -> int:
                     help="include legacy v1 runs; default is v2 only")
     ap.add_argument("--model", default="",
                     help="comma-separated model labels to include")
+    ap.add_argument("--family", default="",
+                    help="comma-separated families to include")
+    ap.add_argument("--split", default="",
+                    help="split label to stamp on every row")
     args = ap.parse_args(argv)
     models = {item.strip() for item in args.model.split(",") if item.strip()}
+    families = {item.strip() for item in args.family.split(",") if item.strip()}
     manifest = export_results(args.results, args.out,
                               benchmark=None if args.all else "hive-game-bench-v2",
-                              models=models or None)
+                              models=models or None,
+                              families=families or None,
+                              split=args.split or None)
     print(json.dumps(manifest, indent=2))
     return 0
 
