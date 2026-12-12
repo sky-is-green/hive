@@ -143,6 +143,76 @@ def test_stability_detects_changed_checks():
     assert unstable_checks(flaky) == ["effect"]
 
 
+def _write_minimal_run(root: Path, name: str = "run-a") -> Path:
+    run = root / name
+    task = run / "brawler-a0"
+    task.mkdir(parents=True)
+    (task / "index.html").write_text("<html><canvas></canvas></html>",
+                                     encoding="utf-8")
+    (run / "report.json").write_text(json.dumps({
+        "benchmark": "hive-game-bench-v2",
+        "model": "test-model",
+        "checker_version": "2.5",
+        "settings": {"seed": 1234},
+        "tasks": [{
+            "id": "brawler-a0", "title": "Brawler", "family": "brawler",
+            "level": "A0", "passed": False, "score": 0.8,
+            "prompt_sha256": "a" * 64, "provided": ["brief"],
+            "checks": {"loads": True, "effect": False},
+            "check_details": {"effect": {"kind": "hits"}},
+            "usage": {"completion_tokens": 50}, "wall_s": 1.5,
+        }],
+    }), encoding="utf-8")
+    return run
+
+
+def test_export_emits_stable_rows_and_manifest(tmp_path):
+    from experiments.game_bench import export
+
+    run = _write_minimal_run(tmp_path)
+    rows = export.rows_for_run(run)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["task_id"] == "brawler-a0"
+    assert row["model"] == "test-model"
+    assert row["checker_version"] == "2.5"
+    assert row["failure_category"] == "mechanics/effect"
+    assert row["failed_checks"] == ["effect"]
+    assert row["html_sha256"] and len(row["html_sha256"]) == 64
+
+    out = tmp_path / "export" / "game-bench.jsonl"
+    manifest = export.export_results(tmp_path, out)
+    assert out.is_file()
+    assert manifest["tasks"] == 1
+    assert manifest["runs"] == ["run-a"]
+    assert manifest["models"] == ["test-model"]
+    assert json.loads(out.read_text(encoding="utf-8").splitlines()[0])["seed"] == 1234
+
+
+def test_rubric_scores_are_separate_from_checks_and_aggregate(tmp_path):
+    from experiments.game_bench import rubric
+
+    run = _write_minimal_run(tmp_path)
+    payload = rubric.save_score(run, "brawler-a0", "alice",
+                                dict(zip(rubric.DISCIPLINES, [2, 3, 2, 1, 2, 3])),
+                                "clear loop")
+    assert payload["scores"]["mechanics"] == 3
+    assert (run / "brawler-a0" / "rubric-alice.json").is_file()
+    rubric.save_score(run, "brawler-a0", "bob",
+                      dict(zip(rubric.DISCIPLINES, [2, 2, 2, 2, 2, 2])))
+    agg = rubric.aggregate_scores(tmp_path)
+    assert agg["scored_tasks"] == 1
+    cell = agg["summary"][0]
+    assert cell["reviewers"] == ["alice", "bob"]
+    assert cell["mean"]["mechanics"] == 2.5
+    assert agg["agreement"]["pairs"] == 6
+    assert agg["agreement"]["exact_rate"] == 0.5
+    assert agg["agreement"]["mean_abs_diff"] == 0.5
+    with pytest.raises(ValueError, match="score must be 0-3"):
+        rubric.save_score(run, "brawler-a0", "alice",
+                          dict(zip(rubric.DISCIPLINES, [4, 2, 2, 2, 2, 2])))
+
+
 def test_failure_taxonomy_names_the_first_broken_contract():
     assert report.failure_category({"passed": False, "error": "no HTML"}) == (
         "generation/no-html")

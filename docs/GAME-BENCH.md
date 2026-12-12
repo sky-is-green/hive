@@ -25,11 +25,20 @@ python -m experiments.game_bench.cli list
 python -m experiments.game_bench.cli validate
 python -m experiments.game_bench.cli run --family brawler --level a0 --dry-run
 python -m experiments.game_bench.cli report --markdown
+python -m experiments.game_bench.cli stability --run results/<run> --repeat 3
+python -m experiments.game_bench.cli export
 python -m experiments.game_bench.cli serve --port 8180
 ```
 
 The local GUI lists tasks, prompts, runs, checks, screenshots, and sandboxed
 playable artifacts. It never executes generated code server-side.
+
+`stability` repeats the deterministic checks and fails if the same artifact
+produces a different label. `rubric` stores human 0–3 scores separately from
+the checker (`rubric-<reviewer>.json`) and aggregates them with inter-rater
+agreement. `export` emits one JSONL row per task, including model/runtime
+identity, prompt and HTML hashes, checks, failure category, and usage, plus a
+manifest with the file hash.
 
 First frozen matrix (2026-12-11, 3 seeds, Facet Qwen4 35B A4B, checker 2.4):
 **A0 7/12, A1 11/12**. The example helps overall but is not a guarantee.

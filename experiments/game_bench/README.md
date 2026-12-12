@@ -26,12 +26,24 @@ python -m experiments.game_bench.cli manifest --out /tmp/game-suite.json
 python -m experiments.game_bench.cli run --family brawler --level a0 --dry-run
 python -m experiments.game_bench.cli run --family brawler --level a1 --seed 1234
 python -m experiments.game_bench.cli report --markdown
-python -m experiments.game_bench.cli serve --port 8180
 python -m experiments.game_bench.cli recheck --run results/<run>
+python -m experiments.game_bench.cli stability --run results/<run> --repeat 3
+python -m experiments.game_bench.cli rubric --run results/<run> --task brawler-a0 \
+  --reviewer alice --scores 2,3,2,1,2,3
+python -m experiments.game_bench.cli rubric --report
+python -m experiments.game_bench.cli export
+python -m experiments.game_bench.cli serve --port 8180
 ```
 
 The GUI is read-only: it lists tasks, prompts, runs, checks, screenshots, and
 sandboxed playable artifacts. It never executes generated code server-side.
+
+Deterministic checks decide pass/fail. Human rubric scores are stored beside
+each artifact as `rubric-<reviewer>.json` and aggregated separately; they never
+change a checker result. `stability` reruns the deterministic checks N times
+and fails if any label changes. `export` writes one JSONL row per task with
+model/runtime identity, prompt and HTML hashes, checks, failure category, and
+usage, plus a manifest next to the output file.
 
 The older flat `tasks.json` tasks remain for v1 compatibility. Richer briefs
 that may guide an assisted run live under [`assistant/`](assistant/); they are

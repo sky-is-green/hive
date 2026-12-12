@@ -124,6 +124,26 @@ def cmd_stability(args: argparse.Namespace) -> int:
     return 0 if not payload["unstable_tasks"] else 1
 
 
+def cmd_rubric(args: argparse.Namespace) -> int:
+    if args.report:
+        from experiments.game_bench import rubric
+        return rubric.main(["--report", "--results", args.results])
+    if not (args.run and args.task and args.reviewer):
+        print("game-bench: rubric needs --run, --task, --reviewer", file=sys.stderr)
+        return 2
+    from experiments.game_bench import rubric
+    return rubric.main([
+        "--run", args.run, "--task", args.task, "--reviewer", args.reviewer,
+        "--scores", args.scores, "--notes", args.notes,
+    ])
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    from experiments.game_bench import export
+    return export.main(["--results", args.results, "--out", args.out]
+                       + (["--all"] if args.all else []))
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     runs = report_lib.load_runs(
         args.results, benchmark=None if args.all else "hive-game-bench-v2")
@@ -187,6 +207,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--run", required=True)
     p.add_argument("--repeat", type=int, default=3)
     p.set_defaults(func=cmd_stability)
+
+    p = sub.add_parser("rubric", help="score or report human rubric values")
+    p.add_argument("--run", default="")
+    p.add_argument("--task", default="")
+    p.add_argument("--reviewer", default="")
+    p.add_argument("--scores", default="")
+    p.add_argument("--notes", default="")
+    p.add_argument("--report", action="store_true")
+    p.add_argument("--results", default=str(RESULTS))
+    p.set_defaults(func=cmd_rubric)
+
+    p = sub.add_parser("export", help="export run artifacts to JSONL")
+    p.add_argument("--results", default=str(RESULTS))
+    p.add_argument("--out", default=str(RESULTS / "export" / "game-bench.jsonl"))
+    p.add_argument("--all", action="store_true",
+                   help="include legacy v1 runs")
+    p.set_defaults(func=cmd_export)
 
     p = sub.add_parser("report", help="aggregate existing run reports")
     p.add_argument("--results", default=str(RESULTS))
