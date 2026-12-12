@@ -25,6 +25,20 @@ def _hash_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _split_for_seed(seed) -> Optional[str]:
+    try:
+        seed = int(seed)
+    except (TypeError, ValueError):
+        return None
+    if seed in (1234, 2345, 3456) or 4200 <= seed <= 4209:
+        return "test"
+    if 4000 <= seed <= 4029:
+        return "train"
+    if 4100 <= seed <= 4109:
+        return "validation"
+    return None
+
+
 def _run_meta(run: dict) -> dict:
     meta = run.get("model_meta") or {}
     env = run.get("environment") or {}
@@ -207,9 +221,16 @@ def build_handoff(results_root: Path | str, out_dir: Path | str,
     (out_dir / "FROZEN-2.6.json").write_text(
         json.dumps(freeze_payload, indent=2) + "\n", encoding="utf-8")
 
+    split_map = {}
+    for row in freeze_payload.get("rows") or []:
+        row_split = _split_for_seed(row.get("seed")) or split
+        if row.get("seed") is not None:
+            split_map[int(row["seed"])] = row_split
+
     (out_dir / "exports").mkdir(parents=True, exist_ok=True)
     export.export_results(results_root, out_dir / "exports" / "generation.jsonl",
-                          families=freeze.MEDIC_FAMILIES, split=split)
+                          families=freeze.MEDIC_FAMILIES, split=split,
+                          split_map=split_map)
 
     run_metas = _copy_runs(results_root, out_dir)
     if gate_dir is not None:
@@ -245,6 +266,14 @@ def build_handoff(results_root: Path | str, out_dir: Path | str,
         "split": split,
         "seeds": sorted({row["seed"] for row in freeze_payload.get("rows") or []
                          if row.get("seed") is not None}),
+        "splits": {
+            name: sorted({row["seed"] for row in freeze_payload.get("rows") or []
+                          if (row.get("seed") is not None
+                              and (_split_for_seed(row.get("seed")) or split) == name)})
+            for name in sorted({(_split_for_seed(row.get("seed")) or split)
+                                for row in freeze_payload.get("rows") or []
+                                if row.get("seed") is not None})
+        },
         "runs": run_metas,
         "file_count": len(files),
         "sha256": {str(path.relative_to(out_dir)): _hash_file(path)

@@ -51,7 +51,6 @@ def build_freeze(results_root: Path | str,
                 raise FileNotFoundError(f"missing artifact: {html_path}")
             rows.append({
                 "run": run["_name"],
-                "run_dir": run["_path"],
                 "seed": seed,
                 "task_id": task["id"],
                 "family": task["family"],

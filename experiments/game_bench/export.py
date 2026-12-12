@@ -77,7 +77,8 @@ def export_results(results_root: Path | str, out_path: Path | str,
                    benchmark: Optional[str] = "hive-game-bench-v2",
                    models: Optional[Iterable[str]] = None,
                    families: Optional[Iterable[str]] = None,
-                   split: Optional[str] = None) -> dict:
+                   split: Optional[str] = None,
+                   split_map: Optional[dict[int, str]] = None) -> dict:
     results = Path(results_root)
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -94,8 +95,20 @@ def export_results(results_root: Path | str, out_path: Path | str,
         if wanted_families:
             run_rows = [row for row in run_rows
                         if str(row.get("family")) in wanted_families]
-        if split:
-            run_rows = [{**row, "split": split} for row in run_rows]
+        if split_map or split:
+            stamped = []
+            for row in run_rows:
+                row_split = None
+                if split_map:
+                    try:
+                        row_split = split_map.get(int(row.get("seed")))
+                    except (TypeError, ValueError):
+                        row_split = None
+                row_split = row_split or split
+                if row_split:
+                    row = {**row, "split": row_split}
+                stamped.append(row)
+            run_rows = stamped
         if run_rows:
             rows.extend(run_rows)
             used_runs.append(run["_name"])
@@ -110,6 +123,13 @@ def export_results(results_root: Path | str, out_path: Path | str,
         "filter_models": sorted(wanted) if wanted else None,
         "filter_families": sorted(wanted_families) if wanted_families else None,
         "split": split,
+        "splits": {
+            name: sorted({row.get("seed") for row in rows
+                          if row.get("split") == name},
+                         key=lambda value: (value is None, value))
+            for name in sorted({str(row.get("split")) for row in rows
+                                if row.get("split")})
+        },
         "tasks": len(rows),
         "models": sorted({str(row.get("model")) for row in rows if row.get("model")}),
         "checker_versions": sorted({str(row.get("checker_version"))

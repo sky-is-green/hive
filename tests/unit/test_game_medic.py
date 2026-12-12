@@ -94,6 +94,17 @@ def test_build_request_carries_the_frozen_identity_and_evidence():
     assert request["page_errors"] == ["boom"]
 
 
+def test_handoff_infers_splits_from_seed_ranges():
+    from experiments.game_bench import handoff
+
+    assert handoff._split_for_seed(1234) == "test"
+    assert handoff._split_for_seed(4001) == "train"
+    assert handoff._split_for_seed(4029) == "train"
+    assert handoff._split_for_seed(4103) == "validation"
+    assert handoff._split_for_seed(4205) == "test"
+    assert handoff._split_for_seed(9999) is None
+
+
 def test_handoff_packages_freeze_generation_runs_and_manifest(tmp_path):
     from experiments.game_bench import handoff
 
