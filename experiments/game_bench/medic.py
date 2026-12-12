@@ -435,6 +435,7 @@ def repair_artifact(run_dir: Path | str, task_id: str, out_dir: Path | str,
             final_html = candidate
             label = "repair"
             accepted = True
+            _write_json(record_dir / "checks-after.json", checks_after)
             break
 
         # A passing but regressive candidate is rejected; keep trying from it
