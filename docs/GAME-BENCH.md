@@ -27,6 +27,7 @@ python -m experiments.game_bench.cli run --family brawler --level a0 --dry-run
 python -m experiments.game_bench.cli report --markdown
 python -m experiments.game_bench.cli stability --run results/<run> --repeat 3
 python -m experiments.game_bench.cli export
+python -m experiments.game_bench.cli discipline
 python -m experiments.game_bench.cli serve --port 8180
 ```
 
@@ -38,13 +39,15 @@ produces a different label. `rubric` stores human 0–3 scores separately from
 the checker (`rubric-<reviewer>.json`) and aggregates them with inter-rater
 agreement. `export` emits one JSONL row per task, including model/runtime
 identity, prompt and HTML hashes, checks, failure category, and usage, plus a
-manifest with the file hash.
+manifest with the file hash. `discipline` summarizes keyboard input,
+restart/reset, packaging, and measured FPS; FPS is diagnostic, not a gate.
 
-First frozen matrix (2026-12-11, 3 seeds, Facet Qwen4 35B A4B, checker 2.4):
+First frozen matrix (2026-12-11, 3 seeds, Facet Qwen4 35B A4B, checker 2.6):
 **A0 7/12, A1 11/12**. The example helps overall but is not a guarantee.
 Persistent failures: brawler A0 runtime errors, fighter A0 one runtime error,
 platformer A0 syntax/effect failures, and platformer A1 spawn safety. Shmup is
-3/3 at both levels; all 24 artifacts were stable across three checker runs.
+3/3 at both levels; all 24 artifacts were stable across three checker runs
+under `2.6`.
 Full table:
 [`experiments/game_bench/README.md`](../experiments/game_bench/README.md#first-frozen-run).
 

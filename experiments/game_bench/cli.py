@@ -159,6 +159,15 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_discipline(args: argparse.Namespace) -> int:
+    runs = report_lib.load_runs(
+        args.results, benchmark=None if args.all else "hive-game-bench-v2")
+    payload = report_lib.discipline(runs)
+    print(json.dumps(payload, indent=2) if args.json
+          else report_lib.discipline_markdown(payload), end="")
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from experiments.game_bench import gui
     return gui.main(["--host", args.host, "--port", str(args.port),
@@ -234,6 +243,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="markdown is the default; kept for explicit scripts")
     p.add_argument("--out", default="")
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("discipline", help="summarize keyboard, QA, packaging, and fps")
+    p.add_argument("--results", default=str(RESULTS))
+    p.add_argument("--all", action="store_true",
+                   help="include legacy v1 runs")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_discipline)
 
     p = sub.add_parser("serve", help="run the local read-only GUI")
     p.add_argument("--host", default="127.0.0.1")

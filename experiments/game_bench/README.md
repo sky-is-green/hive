@@ -32,6 +32,7 @@ python -m experiments.game_bench.cli rubric --run results/<run> --task brawler-a
   --reviewer alice --scores 2,3,2,1,2,3
 python -m experiments.game_bench.cli rubric --report
 python -m experiments.game_bench.cli export
+python -m experiments.game_bench.cli discipline
 python -m experiments.game_bench.cli serve --port 8180
 ```
 
@@ -43,7 +44,10 @@ each artifact as `rubric-<reviewer>.json` and aggregated separately; they never
 change a checker result. `stability` reruns the deterministic checks N times
 and fails if any label changes. `export` writes one JSONL row per task with
 model/runtime identity, prompt and HTML hashes, checks, failure category, and
-usage, plus a manifest next to the output file.
+usage, plus a manifest next to the output file. `discipline` summarizes the
+contract-backed keyboard, restart/reset, and packaging checks, plus measured
+FPS. Keyboard and QA are required by the briefs; FPS is diagnostic because the
+briefs set no frame-rate target.
 
 The older flat `tasks.json` tasks remain for v1 compatibility. Richer briefs
 that may guide an assisted run live under [`assistant/`](assistant/); they are
@@ -52,8 +56,9 @@ not part of the benchmark matrix.
 ### First frozen run
 
 `2026-12-11`, seeds `1234/2345/3456`, Facet Qwen4 35B A4B, frozen A0/A1
-prompts, no repairs, checker `2.4`. The A0/A1 prompts were not edited between
-seeds; all 24 artifacts were stable across three consecutive checker runs.
+prompts, no repairs, checker `2.6`. The A0/A1 prompts were not edited between
+seeds; all 24 artifacts were stable across three consecutive checker runs under
+`2.6`.
 
 | family | A0 pass | A1 pass | persistent failures |
 |---|---:|---:|---|
@@ -117,11 +122,13 @@ keyboard events:
 - an attack lands (`hits` up, enemy HP down, or score up); for the platformer,
   a jump changes `player.y`;
 - `reset()` restores HP and counters;
+- `R` restores counters, HP, phase, and scene after play;
 - two frames differ (the game animates);
 - no external request is made.
 
-`passed` requires the core checks. `score` is the fraction of all checks that
-pass. The checker never raises for a bad game: missing API, syntax errors, and
+FPS is sampled as a diagnostic, not a pass gate. `passed` requires the core
+checks; `score` is the fraction of all checks that pass, including `reset`,
+`restart`, and animation. The checker never raises for a bad game: missing API, syntax errors, and
 broken pages become recorded failures.
 
 ## Budget

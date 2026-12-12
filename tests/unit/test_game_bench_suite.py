@@ -189,6 +189,34 @@ def test_export_emits_stable_rows_and_manifest(tmp_path):
     assert json.loads(out.read_text(encoding="utf-8").splitlines()[0])["seed"] == 1234
 
 
+def test_discipline_summary_reads_performance_and_qa(tmp_path):
+    run = tmp_path / "run-a"
+    (run / "brawler-a0").mkdir(parents=True)
+    (run / "report.json").write_text(json.dumps({
+        "benchmark": "hive-game-bench-v2",
+        "model": "test-model",
+        "checker_version": "2.6",
+        "settings": {"seed": 1234},
+        "tasks": [{
+            "id": "brawler-a0", "family": "brawler", "level": "A0",
+            "passed": True, "score": 1.0,
+            "checks": {"move": True, "action": True, "reset": True,
+                       "restart": True, "no_external": True},
+            "check_details": {"performance": {"fps": 60.0}},
+        }],
+    }), encoding="utf-8")
+    payload = report.discipline(report.load_runs(tmp_path))
+    row = payload["rows"][0]
+    assert row["keyboard_rate"] == 1.0
+    assert row["qa_rate"] == 1.0
+    assert row["packaging_rate"] == 1.0
+    assert row["fps_mean"] == 60.0
+    assert "mean fps" in report.discipline_markdown(payload)
+    assert report.failure_category({
+        "passed": False, "checks": {"loads": True, "restart": False},
+    }) == "qa/restart"
+
+
 def test_rubric_scores_are_separate_from_checks_and_aggregate(tmp_path):
     from experiments.game_bench import rubric
 

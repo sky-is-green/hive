@@ -26,10 +26,10 @@ except Exception as exc:  # noqa: BLE001
 else:
     _PLAYWRIGHT_ERROR = ""
 
-CHECKER_VERSION = "2.5"
+CHECKER_VERSION = "2.6"
 
 CORE_CHECKS = ("loads", "canvas", "api", "initial", "move", "action", "effect", "no_errors", "no_external")
-QUALITY_CHECKS = ("reset", "animates")
+QUALITY_CHECKS = ("reset", "restart", "animates")
 ALL_CHECKS = CORE_CHECKS + QUALITY_CHECKS
 
 
@@ -356,6 +356,77 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
             checks["reset"] = hp_ok and zero_ok
         except Exception as exc:  # noqa: BLE001
             details["reset_error"] = str(exc)[:200]
+
+        # QA restart: every brief requires R to restart, so exercise the key
+        # path rather than trusting reset() alone.
+        try:
+            if "move" in skipped:
+                page.keyboard.press(str(spec.get("action_key", "1")))
+            else:
+                move_key = str(spec.get("move_key", "ArrowRight"))
+                page.keyboard.down(move_key)
+                page.wait_for_timeout(350)
+                page.keyboard.up(move_key)
+            page.wait_for_timeout(100)
+            before_restart = _state(page)
+            page.keyboard.press(str(spec.get("restart_key", "r")))
+            page.wait_for_timeout(250)
+            after_restart = _state(page)
+
+            def _zero(value) -> bool:
+                try:
+                    return int(value or 0) == 0
+                except (TypeError, ValueError):
+                    return False
+
+            counters = ["hits", "score", "moves", "pushes"]
+            if effect != "choice":
+                counters.append(action_field)
+            counters_zero = all(_zero(_dig(after_restart, name, 0))
+                                for name in counters)
+            hp_ok = True
+            if isinstance(after_restart.get("player"), dict):
+                hp = float(_dig(after_restart, "player.hp", 0) or 0)
+                max_hp = float(_dig(after_restart, "player.maxHp", 0) or 0)
+                hp_ok = max_hp <= 0 or hp == max_hp
+            scene_ok = True
+            if effect == "choice":
+                scene_ok = (after_restart.get("scene") == initial_state.get("scene")
+                            and len(after_restart.get("history") or []) == 0)
+            phase_ok = after_restart.get("phase") == initial_state.get("phase")
+            details["restart"] = {
+                "before": before_restart, "after": after_restart,
+                "counters_zero": counters_zero, "hp_ok": hp_ok,
+                "scene_ok": scene_ok, "phase_ok": phase_ok,
+            }
+            checks["restart"] = (counters_zero and hp_ok and scene_ok
+                                 and phase_ok)
+        except Exception as exc:  # noqa: BLE001
+            details["restart_error"] = str(exc)[:200]
+
+        # Performance is a diagnostic, not a pass gate: the briefs do not
+        # promise a frame rate.
+        try:
+            frames = page.evaluate(
+                """() => new Promise(resolve => {
+                    const times = [];
+                    const start = performance.now();
+                    function tick(t) {
+                        times.push(t);
+                        if (t - start < 900) requestAnimationFrame(tick);
+                        else resolve(times);
+                    }
+                    requestAnimationFrame(tick);
+                })"""
+            )
+            if isinstance(frames, list) and len(frames) > 1:
+                span = (frames[-1] - frames[0]) / 1000
+                fps = round((len(frames) - 1) / span, 1) if span > 0 else 0.0
+            else:
+                fps = 0.0
+            details["performance"] = {"frames": len(frames or []), "fps": fps}
+        except Exception as exc:  # noqa: BLE001
+            details["performance_error"] = str(exc)[:200]
 
         # Animation: two screenshots.
         try:

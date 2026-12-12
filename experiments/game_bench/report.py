@@ -18,6 +18,7 @@ CHECK_FAILURE = {
     "action": "input/action",
     "effect": "mechanics/effect",
     "reset": "state/reset",
+    "restart": "qa/restart",
     "spawn_safe": "state/spawn-safety",
     "animates": "rendering/animation",
     "no_errors": "runtime/page-errors",
@@ -44,7 +45,8 @@ def failure_category(row: dict) -> Optional[str]:
         return "generation/syntax"
     checks = row.get("checks") or {}
     for key in ("loads", "no_errors", "api", "initial", "move", "action",
-                "effect", "reset", "spawn_safe", "animates", "no_external"):
+                "effect", "reset", "restart", "spawn_safe", "animates",
+                "no_external"):
         if checks.get(key) is False:
             return CHECK_FAILURE.get(key, "other")
     return "infra/error" if error else "unknown"
@@ -84,6 +86,7 @@ def summarize(run: dict) -> dict:
             "passed": row.get("passed"),
             "score": row.get("score"),
             "checks": row.get("checks") or {},
+            "check_details": row.get("check_details") or {},
             "failed_checks": [key for key, value
                               in (row.get("checks") or {}).items() if not value],
             "failure_category": failure_category(row),
@@ -194,6 +197,68 @@ def aggregate(runs: Iterable[dict]) -> dict:
     ]
     return {"runs": len(list(runs)), "cells": rows,
             "matrix": matrix_rows, "failures": failure_rows}
+
+
+def discipline(runs: Iterable[dict]) -> dict:
+    """Summarize contract-backed discipline evidence across runs.
+
+    Restart/reset and keyboard input are required by the briefs. Frame rate is
+    recorded but not a pass gate; the briefs do not promise one.
+    """
+    cells: dict[tuple, dict] = defaultdict(lambda: {
+        "tasks": 0, "keyboard": 0, "qa": 0, "packaging": 0,
+        "fps": [],
+    })
+    for run in runs:
+        summary = summarize(run)
+        for task in summary["tasks"]:
+            key = (task["family"], task["level"], summary["model"] or "?")
+            cell = cells[key]
+            checks = task["checks"]
+            details = task["check_details"] or {}
+            cell["tasks"] += 1
+            cell["keyboard"] += 1 if (
+                checks.get("action") and checks.get("move", True)) else 0
+            cell["qa"] += 1 if (
+                checks.get("restart") and checks.get("reset")) else 0
+            cell["packaging"] += 1 if checks.get("no_external") else 0
+            fps = (details.get("performance") or {}).get("fps")
+            if isinstance(fps, (int, float)) and fps > 0:
+                cell["fps"].append(float(fps))
+    rows = []
+    for (family, level, model), cell in sorted(cells.items()):
+        tasks = max(1, cell["tasks"])
+        fps = cell["fps"]
+        rows.append({
+            "family": family, "level": level, "model": model,
+            "tasks": cell["tasks"],
+            "keyboard_rate": round(cell["keyboard"] / tasks, 3),
+            "qa_rate": round(cell["qa"] / tasks, 3),
+            "packaging_rate": round(cell["packaging"] / tasks, 3),
+            "fps_mean": round(sum(fps) / len(fps), 1) if fps else None,
+            "fps_min": round(min(fps), 1) if fps else None,
+        })
+    return {"rows": rows}
+
+
+def discipline_markdown(payload: dict) -> str:
+    lines = [
+        "# Game Bench discipline summary",
+        "",
+        "Keyboard and QA are contract-backed. Frame rate is diagnostic only.",
+        "",
+        "| family | level | model | tasks | keyboard | QA | packaging | mean fps | min fps |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in payload.get("rows") or []:
+        lines.append(
+            f"| {row['family']} | {row['level']} | {row['model']} | "
+            f"{row['tasks']} | {row['keyboard_rate']:.2f} | "
+            f"{row['qa_rate']:.2f} | {row['packaging_rate']:.2f} | "
+            f"{row['fps_mean'] if row['fps_mean'] is not None else '—'} | "
+            f"{row['fps_min'] if row['fps_min'] is not None else '—'} |"
+        )
+    return "\n".join(lines) + "\n"
 
 
 def markdown(agg: dict) -> str:
