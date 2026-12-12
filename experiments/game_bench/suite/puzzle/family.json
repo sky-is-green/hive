@@ -1,0 +1,14 @@
+{
+  "name": "puzzle",
+  "title": "Sokoban-style puzzle",
+  "description": "One-screen grid puzzle: movement, pushing, goals, move/push counts, reset, win state.",
+  "required_disciplines": [
+    "design",
+    "mechanics",
+    "level",
+    "art",
+    "ui",
+    "qa"
+  ],
+  "rubric": "rubric.md"
+}

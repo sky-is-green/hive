@@ -26,7 +26,7 @@ except Exception as exc:  # noqa: BLE001
 else:
     _PLAYWRIGHT_ERROR = ""
 
-CHECKER_VERSION = "2.2"
+CHECKER_VERSION = "2.3"
 
 CORE_CHECKS = ("loads", "canvas", "api", "initial", "move", "action", "effect", "no_errors", "no_external")
 QUALITY_CHECKS = ("reset", "animates")
@@ -152,6 +152,13 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
                 )
                 if spec.get("effect") == "jump":
                     checks["initial"] = player_ok and "coinsTotal" in initial_state
+                elif spec.get("effect") == "push":
+                    boxes = initial_state.get("boxes")
+                    goals = initial_state.get("goals")
+                    checks["initial"] = (
+                        player_ok and isinstance(boxes, list) and bool(boxes)
+                        and isinstance(goals, list) and bool(goals)
+                    )
                 elif spec.get("effect") == "score":
                     # wave shooters may start with no target on screen
                     checks["initial"] = player_ok and "enemies" in initial_state
@@ -184,10 +191,12 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
             after_x = float(_dig(moved, "player.x", before_x) or before_x)
             direction = str(spec.get("move_direction", "right"))
             peak = max(samples) if direction == "right" else min(samples)
+            threshold = float(spec.get("move_threshold", 2))
             details["move"] = {"before": before_x, "peak": peak, "after": after_x,
-                               "samples": samples, "direction": direction}
-            checks["move"] = (peak > before_x + 2 if direction == "right"
-                              else peak < before_x - 2)
+                               "samples": samples, "direction": direction,
+                               "threshold": threshold}
+            checks["move"] = (peak > before_x + threshold if direction == "right"
+                              else peak < before_x - threshold)
         except Exception as exc:  # noqa: BLE001
             details["move_error"] = str(exc)[:200]
 
@@ -242,6 +251,18 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
                 y1 = float(_dig(final_state, "player.y", 0) or 0)
                 details["effect"] = {"kind": "jump", "y_before": y0, "y_after": y1, "y_samples": y_samples}
                 checks["effect"] = any(abs(y - y0) > 1 for y in y_samples) or abs(y1 - y0) > 1
+            elif effect == "push":
+                boxes0 = initial_state.get("boxes") or []
+                boxes1 = final_state.get("boxes") or []
+                pushes0 = int(_dig(initial_state, "pushes", 0) or 0)
+                pushes1 = int(_dig(final_state, "pushes", 0) or 0)
+                def _box_set(rows):
+                    return sorted((int(row.get("x", 0)), int(row.get("y", 0)))
+                                  for row in rows if isinstance(row, dict))
+                details["effect"] = {"kind": "push", "pushes": [pushes0, pushes1],
+                                     "boxes": [_box_set(boxes0), _box_set(boxes1)]}
+                checks["effect"] = (pushes1 > pushes0
+                                    or _box_set(boxes0) != _box_set(boxes1))
             else:
                 details["effect"] = {"kind": effect,
                                      "hits": [hits0, peak_hits],
@@ -280,6 +301,14 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
             hp_ok = float(_dig(reset_state, "player.hp", -1) or -1) == float(_dig(reset_state, "player.maxHp", -2) or -2)
             counters = [action_field, "hits", "score"]
             zero_ok = all(int(_dig(reset_state, k, 0) or 0) == 0 for k in counters if k != "score")
+            if effect == "push":
+                def _box_set(rows):
+                    return sorted((int(row.get("x", 0)), int(row.get("y", 0)))
+                                  for row in (rows or []) if isinstance(row, dict))
+                pos_ok = (_dig(reset_state, "player.x") == _dig(initial_state, "player.x")
+                          and _dig(reset_state, "player.y") == _dig(initial_state, "player.y"))
+                boxes_ok = _box_set(reset_state.get("boxes")) == _box_set(initial_state.get("boxes"))
+                hp_ok = hp_ok and pos_ok and boxes_ok
             details["reset_state"] = reset_state
             checks["reset"] = hp_ok and zero_ok
         except Exception as exc:  # noqa: BLE001

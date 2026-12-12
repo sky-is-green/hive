@@ -1,0 +1,18 @@
+{
+  "id": "puzzle-a1",
+  "family": "puzzle",
+  "level": "A1",
+  "title": "Sokoban-style puzzle \u2014 one example",
+  "brief": "brief.md",
+  "example": "example.html",
+  "checker": {
+    "move_key": "ArrowRight",
+    "action_key": "ArrowRight",
+    "action_field": "pushes",
+    "effect": "push",
+    "effect_move": true,
+    "move_threshold": 0.5
+  },
+  "max_tokens": 98304,
+  "temperature": 0.7
+}

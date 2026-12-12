@@ -15,11 +15,13 @@ from experiments.game_bench.suite import SuiteError, load_suite
 
 def test_suite_loads_four_families_and_eight_tasks():
     suite = load_suite()
-    assert set(suite.families) == {"brawler", "fighter", "platformer", "shmup"}
-    assert len(suite.tasks()) == 8
+    assert set(suite.families) == {"brawler", "fighter", "platformer", "puzzle", "shmup"}
+    assert len(suite.tasks()) == 10
     assert suite.validate() == []
     platformer = suite.families["platformer"]
     assert all(task.checker.get("spawn_safe") for task in platformer.tasks.values())
+    assert all(task.checker.get("effect") == "push"
+               for task in suite.families["puzzle"].tasks.values())
 
 
 def test_a0_is_minimal_and_a1_adds_exactly_the_example():
@@ -47,7 +49,7 @@ def test_prompt_hashes_are_stable():
 def test_manifest_is_frozen_and_has_no_prompts():
     manifest = load_suite().manifest()
     assert manifest["suite_version"] == 2
-    assert manifest["task_count"] == 8
+    assert manifest["task_count"] == 10
     dumped = json.dumps(manifest)
     assert "window.__hive" not in dumped
     assert all("prompt_sha256" in task for family in manifest["families"].values()
@@ -59,7 +61,7 @@ def test_cli_list_validate_and_dry_run(capsys):
     out = capsys.readouterr().out
     assert "brawler-a0" in out and "shmup-a1" in out
     assert cli.main(["validate"]) == 0
-    assert "ok: 8 tasks" in capsys.readouterr().out
+    assert "ok: 10 tasks" in capsys.readouterr().out
     assert cli.main(["run", "--family", "brawler", "--level", "a0",
                      "--dry-run"]) == 0
     payload = json.loads(capsys.readouterr().out)
@@ -157,7 +159,7 @@ def test_gui_lists_suite_and_run_artifacts_without_execution(tmp_path):
     client = TestClient(create_app(results_root=tmp_path))
     assert client.get("/health").status_code == 200
     suite = client.get("/api/suite").json()
-    assert suite["task_count"] == 8
+    assert suite["task_count"] == 10
     runs = client.get("/api/runs").json()
     assert runs[0]["name"] == "run-a"
     detail = client.get("/api/run/run-a").json()
