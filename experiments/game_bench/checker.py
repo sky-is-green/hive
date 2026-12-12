@@ -26,7 +26,7 @@ except Exception as exc:  # noqa: BLE001
 else:
     _PLAYWRIGHT_ERROR = ""
 
-CHECKER_VERSION = "2.3"
+CHECKER_VERSION = "2.4"
 
 CORE_CHECKS = ("loads", "canvas", "api", "initial", "move", "action", "effect", "no_errors", "no_external")
 QUALITY_CHECKS = ("reset", "animates")
@@ -225,15 +225,24 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
         # between checks (or the player could die and reset the score).
         try:
             effect_move = bool(spec.get("effect_move", True))
+            effect_sweep = bool(spec.get("effect_sweep", False))
             hits0 = int(_dig(initial_state, "hits", 0) or 0)
             hp0 = float(_dig(initial_state, "enemy.hp", 0) or 0)
             score0 = float(_dig(initial_state, "score", 0) or 0)
             peak_hits, peak_score, low_hp = hits0, score0, hp0
-            if effect_move:
+            if effect_move and not effect_sweep:
                 page.keyboard.down(move_key)
             page.keyboard.down(action_key)
-            for _ in range(12):
-                page.wait_for_timeout(500)
+            for index in range(16 if effect_sweep else 12):
+                if effect_sweep:
+                    sweep_key = move_key if index % 2 == 0 else (
+                        "ArrowLeft" if move_key == "ArrowRight" else "ArrowRight")
+                    page.keyboard.down(sweep_key)
+                    page.wait_for_timeout(450)
+                    page.keyboard.up(sweep_key)
+                    page.wait_for_timeout(50)
+                else:
+                    page.wait_for_timeout(500)
                 try:
                     sample = _state(page)
                     peak_hits = max(peak_hits, int(_dig(sample, "hits", 0) or 0))
@@ -242,7 +251,7 @@ def check_game(html_path: Path, spec: dict[str, Any], out_dir: Path) -> dict[str
                 except Exception:  # noqa: BLE001 - sample after a frame
                     pass
             page.keyboard.up(action_key)
-            if effect_move:
+            if effect_move and not effect_sweep:
                 page.keyboard.up(move_key)
             page.wait_for_timeout(500)
             final_state = _state(page)

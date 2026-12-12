@@ -111,6 +111,19 @@ def cmd_recheck(args: argparse.Namespace) -> int:
     return recheck.main(argv)
 
 
+def cmd_stability(args: argparse.Namespace) -> int:
+    from experiments.game_bench.stability import audit_run
+
+    payload = audit_run(args.run, repeat=args.repeat)
+    print(json.dumps({
+        "run": payload["run"],
+        "checker_version": payload["checker_version"],
+        "repeat": payload["repeat"],
+        "unstable_tasks": payload["unstable_tasks"],
+    }, indent=2))
+    return 0 if not payload["unstable_tasks"] else 1
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     runs = report_lib.load_runs(
         args.results, benchmark=None if args.all else "hive-game-bench-v2")
@@ -169,6 +182,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--legacy", action="store_true",
                    help="use tasks.json instead of the frozen suite")
     p.set_defaults(func=cmd_recheck)
+
+    p = sub.add_parser("stability", help="repeat checks on one run and report unstable labels")
+    p.add_argument("--run", required=True)
+    p.add_argument("--repeat", type=int, default=3)
+    p.set_defaults(func=cmd_stability)
 
     p = sub.add_parser("report", help="aggregate existing run reports")
     p.add_argument("--results", default=str(RESULTS))

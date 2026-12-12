@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from experiments.game_bench import cli, report
 from experiments.game_bench.gui import create_app
+from experiments.game_bench.stability import unstable_checks
 from experiments.game_bench.suite import SuiteError, load_suite
 
 
@@ -123,6 +124,19 @@ def test_aggregate_keeps_seeds_separate_and_reports_variance(tmp_path):
     assert matrix["pass_rate_sd"] == 0.5
     assert matrix["mean_score"] == 0.75
     assert matrix["score_sd"] == 0.25
+
+
+def test_stability_detects_changed_checks():
+    stable = [
+        {"checks": {"loads": True, "effect": True}},
+        {"checks": {"loads": True, "effect": True}},
+    ]
+    flaky = [
+        {"checks": {"loads": True, "effect": False}},
+        {"checks": {"loads": True, "effect": True}},
+    ]
+    assert unstable_checks(stable) == []
+    assert unstable_checks(flaky) == ["effect"]
 
 
 def test_failure_taxonomy_names_the_first_broken_contract():
