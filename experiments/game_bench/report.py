@@ -241,6 +241,49 @@ def discipline(runs: Iterable[dict]) -> dict:
     return {"rows": rows}
 
 
+def compare(runs: Iterable[dict]) -> dict:
+    """Pivot across-seed results by family/level with one column per model."""
+    agg = aggregate(runs)
+    models = sorted({row["model"] for row in agg["matrix"]})
+    rows: dict[tuple, dict] = {}
+    for cell in agg["matrix"]:
+        key = (cell["family"], cell["level"])
+        row = rows.setdefault(key, {"family": cell["family"],
+                                    "level": cell["level"], "models": {}})
+        row["models"][cell["model"]] = {
+            "pass_rate": cell["pass_rate"],
+            "mean_score": cell["mean_score"],
+            "tasks": cell["tasks"],
+            "seeds": cell["seeds"],
+        }
+    return {"models": models,
+            "rows": [rows[key] for key in sorted(rows)]}
+
+
+def compare_markdown(payload: dict) -> str:
+    models = payload.get("models") or []
+    header = "| family | level | " + " | ".join(models) + " |"
+    divider = "|---|---|" + "|".join("---:" for _ in models) + "|"
+    lines = [
+        "# Game Bench model comparison",
+        "",
+        "Cells are pass rate (mean score).",
+        "",
+        header,
+        divider,
+    ]
+    for row in payload.get("rows") or []:
+        cells = []
+        for model in models:
+            item = (row.get("models") or {}).get(model)
+            if not item:
+                cells.append("—")
+            else:
+                cells.append(f"{item['pass_rate']:.2f} ({item['mean_score']})")
+        lines.append(f"| {row['family']} | {row['level']} | " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
 def discipline_markdown(payload: dict) -> str:
     lines = [
         "# Game Bench discipline summary",

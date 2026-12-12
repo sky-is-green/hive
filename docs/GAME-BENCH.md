@@ -27,6 +27,7 @@ python -m experiments.game_bench.cli run --family brawler --level a0 --dry-run
 python -m experiments.game_bench.cli report --markdown
 python -m experiments.game_bench.cli stability --run results/<run> --repeat 3
 python -m experiments.game_bench.cli export
+python -m experiments.game_bench.cli compare
 python -m experiments.game_bench.cli discipline
 python -m experiments.game_bench.cli serve --port 8180
 ```
@@ -42,8 +43,9 @@ produces a different label. `rubric` stores human 0–3 scores separately from
 the checker (`rubric-<reviewer>.json`) and aggregates them with inter-rater
 agreement. `export` emits one JSONL row per task, including model/runtime
 identity, prompt and HTML hashes, checks, failure category, and usage, plus a
-manifest with the file hash. `discipline` summarizes keyboard input,
-restart/reset, packaging, and measured FPS; FPS is diagnostic, not a gate.
+manifest with the file hash. `compare` pivots results by family/level with one
+column per model. `discipline` summarizes keyboard input, restart/reset,
+packaging, and measured FPS; FPS is diagnostic, not a gate.
 
 First frozen matrix (`2026-12-11` arcade, `2026-12-12` puzzle/narrative; 3
 seeds, Facet Qwen4 35B A4B, checker 2.6): **A0 12/18, A1 16/18 (28/36)**.

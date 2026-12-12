@@ -161,6 +161,15 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_compare(args: argparse.Namespace) -> int:
+    runs = report_lib.load_runs(
+        args.results, benchmark=None if args.all else "hive-game-bench-v2")
+    payload = report_lib.compare(runs)
+    print(json.dumps(payload, indent=2) if args.json
+          else report_lib.compare_markdown(payload), end="")
+    return 0
+
+
 def cmd_discipline(args: argparse.Namespace) -> int:
     runs = report_lib.load_runs(
         args.results, benchmark=None if args.all else "hive-game-bench-v2")
@@ -252,6 +261,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="markdown is the default; kept for explicit scripts")
     p.add_argument("--out", default="")
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("compare", help="pivot family/level results by model")
+    p.add_argument("--results", default=str(RESULTS))
+    p.add_argument("--all", action="store_true",
+                   help="include legacy v1 runs")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_compare)
 
     p = sub.add_parser("discipline", help="summarize keyboard, QA, packaging, and fps")
     p.add_argument("--results", default=str(RESULTS))

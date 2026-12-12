@@ -192,6 +192,31 @@ def test_export_emits_stable_rows_and_manifest(tmp_path):
     assert json.loads(out.read_text(encoding="utf-8").splitlines()[0])["seed"] == 1234
 
 
+def test_compare_pivots_models_by_family_and_level(tmp_path):
+    for model, passed in (("model-a", True), ("model-b", False)):
+        run = tmp_path / f"run-{model}"
+        run.mkdir()
+        (run / "report.json").write_text(json.dumps({
+            "benchmark": "hive-game-bench-v2",
+            "model": model,
+            "settings": {"seed": 1234},
+            "tasks": [{
+                "id": "brawler-a0", "family": "brawler", "level": "A0",
+                "passed": passed, "score": 1.0 if passed else 0.5,
+                "checks": {"loads": True},
+                "usage": {"completion_tokens": 10}, "wall_s": 1.0,
+            }],
+        }))
+    payload = report.compare(report.load_runs(tmp_path))
+    assert payload["models"] == ["model-a", "model-b"]
+    row = payload["rows"][0]
+    assert row["family"] == "brawler" and row["level"] == "A0"
+    assert row["models"]["model-a"]["pass_rate"] == 1.0
+    assert row["models"]["model-b"]["pass_rate"] == 0.0
+    text = report.compare_markdown(payload)
+    assert "model-a" in text and "model-b" in text
+
+
 def test_discipline_summary_reads_performance_and_qa(tmp_path):
     run = tmp_path / "run-a"
     (run / "brawler-a0").mkdir(parents=True)

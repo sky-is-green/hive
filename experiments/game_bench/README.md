@@ -32,6 +32,7 @@ python -m experiments.game_bench.cli rubric --run results/<run> --task brawler-a
   --reviewer alice --scores 2,3,2,1,2,3
 python -m experiments.game_bench.cli rubric --report
 python -m experiments.game_bench.cli export
+python -m experiments.game_bench.cli compare
 python -m experiments.game_bench.cli discipline
 python -m experiments.game_bench.cli serve --port 8180
 ```
@@ -47,7 +48,8 @@ each artifact as `rubric-<reviewer>.json` and aggregated separately; they never
 change a checker result. `stability` reruns the deterministic checks N times
 and fails if any label changes. `export` writes one JSONL row per task with
 model/runtime identity, prompt and HTML hashes, checks, failure category, and
-usage, plus a manifest next to the output file. `discipline` summarizes the
+usage, plus a manifest next to the output file. `compare` pivots across-seed
+results by family/level with one column per model. `discipline` summarizes the
 contract-backed keyboard, restart/reset, and packaging checks, plus measured
 FPS. Keyboard and QA are required by the briefs; FPS is diagnostic because the
 briefs set no frame-rate target.
