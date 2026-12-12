@@ -152,6 +152,7 @@ def _write_minimal_run(root: Path, name: str = "run-a") -> Path:
     (run / "report.json").write_text(json.dumps({
         "benchmark": "hive-game-bench-v2",
         "model": "test-model",
+        "model_meta": {"runtime": "llama.cpp-test", "quant": "Q4"},
         "checker_version": "2.5",
         "settings": {"seed": 1234},
         "tasks": [{
@@ -175,6 +176,8 @@ def test_export_emits_stable_rows_and_manifest(tmp_path):
     row = rows[0]
     assert row["task_id"] == "brawler-a0"
     assert row["model"] == "test-model"
+    assert row["runtime"] == "llama.cpp-test"
+    assert row["quant"] == "Q4"
     assert row["checker_version"] == "2.5"
     assert row["failure_category"] == "mechanics/effect"
     assert row["failed_checks"] == ["effect"]

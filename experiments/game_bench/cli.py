@@ -92,7 +92,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     for flag, value in (
         ("--seed", args.seed), ("--repairs", args.repairs),
         ("--out", args.out), ("--base-url", args.base_url),
-        ("--model", args.model), ("--max-tokens", args.max_tokens),
+        ("--model", args.model), ("--runtime", args.runtime),
+        ("--quant", args.quant), ("--max-tokens", args.max_tokens),
         ("--temperature", args.temperature), ("--thinking", args.thinking),
         ("--timeout", args.timeout),
     ):
@@ -199,6 +200,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default="")
     p.add_argument("--base-url", default=None)
     p.add_argument("--model", default=None)
+    p.add_argument("--runtime", default=None,
+                   help="serving runtime label, e.g. llama.cpp-b1234")
+    p.add_argument("--quant", default=None,
+                   help="weight quantization label, e.g. PTQ1_0")
     p.add_argument("--max-tokens", type=int, default=None)
     p.add_argument("--temperature", type=float, default=None)
     p.add_argument("--thinking", default=None, choices=("high", "off"))

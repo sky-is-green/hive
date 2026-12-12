@@ -21,13 +21,16 @@ def _sha_text(text: str) -> str:
 
 
 def _runtime(report: dict) -> dict:
+    meta = report.get("model_meta") or {}
     return {
-        "model": report.get("model"),
+        "model": report.get("model") or meta.get("model"),
+        "runtime": meta.get("runtime") or report.get("runtime"),
+        "quant": meta.get("quant") or report.get("quant"),
         "benchmark": report.get("benchmark"),
         "checker_version": report.get("checker_version"),
         "environment": report.get("environment") or {},
         "settings": report.get("settings") or {},
-        "base_url": report.get("base_url"),
+        "base_url": report.get("base_url") or meta.get("base_url"),
     }
 
 

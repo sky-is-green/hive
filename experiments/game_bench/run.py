@@ -80,6 +80,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--base-url", default="http://127.0.0.1:8080/v1/chat/completions")
     ap.add_argument("--model", default="facet")
+    ap.add_argument("--runtime", default="",
+                    help="serving runtime label, e.g. llama.cpp-b1234")
+    ap.add_argument("--quant", default="",
+                    help="weight quantization label, e.g. PTQ1_0")
     ap.add_argument("--tasks", default="", help="comma-separated task ids; empty = all")
     ap.add_argument("--out", default="", help="output directory; default results/<timestamp>")
     ap.add_argument("--max-tokens", type=int, default=0, help="override per-task max_tokens")
@@ -150,6 +154,12 @@ def main(argv: list[str] | None = None) -> int:
             "gpu_label": os.environ.get("HIVE_GAME_BENCH_GPU", ""),
         },
         "model": args.model,
+        "model_meta": {
+            "model": args.model,
+            "runtime": args.runtime,
+            "quant": args.quant,
+            "base_url": args.base_url,
+        },
         "base_url": args.base_url,
         "settings": {
             "thinking": args.thinking,
