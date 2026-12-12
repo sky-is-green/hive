@@ -31,6 +31,9 @@ python -m experiments.game_bench.cli discipline
 python -m experiments.game_bench.cli serve --port 8180
 ```
 
+Record `--runtime` and `--quant` on real runs; they are stored in `model_meta`
+and copied into exported rows.
+
 The local GUI lists tasks, prompts, runs, checks, screenshots, and sandboxed
 playable artifacts. It never executes generated code server-side.
 

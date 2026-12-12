@@ -36,6 +36,9 @@ python -m experiments.game_bench.cli discipline
 python -m experiments.game_bench.cli serve --port 8180
 ```
 
+Pass `--runtime` and `--quant` on real runs so exported rows carry the serving
+identity. The CLI copies them into `report.json` as `model_meta`.
+
 The GUI is read-only: it lists tasks, prompts, runs, checks, screenshots, and
 sandboxed playable artifacts. It never executes generated code server-side.
 
