@@ -45,14 +45,15 @@ identity, prompt and HTML hashes, checks, failure category, and usage, plus a
 manifest with the file hash. `discipline` summarizes keyboard input,
 restart/reset, packaging, and measured FPS; FPS is diagnostic, not a gate.
 
-First frozen matrix (2026-12-11, 3 seeds, Facet Qwen4 35B A4B, checker 2.6):
-**A0 7/12, A1 11/12**. The example helps overall but is not a guarantee.
-Persistent failures: brawler A0 runtime errors, fighter A0 one runtime error,
-platformer A0 syntax/effect failures, and platformer A1 spawn safety. Shmup is
-3/3 at both levels; all 24 artifacts were stable across three checker runs
-under `2.6`.
+First frozen matrix (`2026-12-11` arcade, `2026-12-12` puzzle/narrative; 3
+seeds, Facet Qwen4 35B A4B, checker 2.6): **A0 12/18, A1 16/18 (28/36)**.
+The example helps overall but is not a guarantee. Persistent failures:
+brawler A0 runtime errors, fighter A0 one runtime error, platformer A0
+syntax/effect failures, platformer A1 spawn safety, puzzle A0 one runtime
+error, and puzzle A1 one movement defect. Narrative and shmup are 3/3 at both
+levels; all 36 artifacts were stable across three checker runs under `2.6`.
 Full table:
-[`experiments/game_bench/README.md`](../experiments/game_bench/README.md#first-frozen-run).
+[`experiments/game_bench/README.md`](../experiments/game_bench/README.md#first-frozen-matrix).
 
 The older v1 tasks remain in `tasks.json` for compatibility. Richer
 assistant-controller briefs live under

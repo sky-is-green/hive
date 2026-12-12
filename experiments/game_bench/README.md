@@ -67,23 +67,26 @@ not part of the benchmark matrix.
 | narrative | choices, branching, history, reset | `scene`, `choices`, `chosen`, `history` |
 | shmup | movement, firing, hits, waves, restart | `shots`, `hits`, `score` |
 
-### First frozen run
+### First frozen matrix
 
-`2026-12-11`, seeds `1234/2345/3456`, Facet Qwen4 35B A4B, frozen A0/A1
-prompts, no repairs, checker `2.6`. The A0/A1 prompts were not edited between
-seeds; all 24 artifacts were stable across three consecutive checker runs under
-`2.6`.
+`2026-12-11` arcade families and `2026-12-12` puzzle/narrative, seeds
+`1234/2345/3456`, Facet Qwen4 35B A4B, frozen A0/A1 prompts, no repairs,
+checker `2.6`. The A0/A1 prompts were not edited between seeds; all 36
+artifacts were stable across three consecutive checker runs under `2.6`.
 
 | family | A0 pass | A1 pass | persistent failures |
 |---|---:|---:|---|
 | brawler | 1/3 | 3/3 | A0 runtime/page errors (2/3) |
 | fighter | 2/3 | 3/3 | A0 runtime/page error (1/3) |
+| narrative | 3/3 | 3/3 | — |
 | platformer | 1/3 | 2/3 | A0 syntax error (1/3), jump counter without vertical movement (1/3); A1 spawn loses lives idle (1/3) |
+| puzzle | 2/3 | 2/3 | A0 runtime error, `isWall` undefined (1/3); A1 movement rejects interior floor tiles (1/3) |
 | shmup | 3/3 | 3/3 | — |
 
-Overall: **A0 7/12, A1 11/12**. The example helps overall, but it is not a
-guarantee: the platformer A1 failure is a real spawn-safety defect, not a
-movement failure.
+Overall: **A0 12/18, A1 16/18 (28/36)**. The example helps overall, but it is
+not a guarantee: the platformer A1 and puzzle A1 failures are real
+spawn-safety and movement defects, not checker artifacts. Narrative is
+saturated for this model.
 The report keeps per-seed cells, across-seed means and standard deviations,
 and the primary failure taxonomy. The pre-recheck JSON preserves the first
 checker pass; `stability.json` records the three-run stability audit.
