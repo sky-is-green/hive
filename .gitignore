@@ -144,3 +144,5 @@ vendor/deepinfer_amd/csrc/*_hip.cpp
 
 # Rust build output
 rust/target/
+
+experiments/game_bench/results-smoke/
