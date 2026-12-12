@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-# Hive
+---
 
 <p align="center">
   <a href="https://github.com/sky-is-green/hive/actions/workflows/ci.yml"><img src="https://github.com/sky-is-green/hive/actions/workflows/ci.yml/badge.svg?branch=main&v=2" alt="CI"></a>
