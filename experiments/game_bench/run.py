@@ -89,6 +89,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-tokens", type=int, default=0, help="override per-task max_tokens")
     ap.add_argument("--temperature", type=float, default=-1.0, help="override per-task temperature")
     ap.add_argument("--thinking", default="high", choices=["high", "off"])
+    ap.add_argument("--reasoning-effort", default="",
+                    choices=["xhigh", "high", "medium", "low", "off"],
+                    help="model-specific reasoning effort; defaults from --thinking")
     ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--timeout", type=float, default=3600.0)
     ap.add_argument("--repairs", type=int, default=0,
@@ -163,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
         "base_url": args.base_url,
         "settings": {
             "thinking": args.thinking,
+            "reasoning_effort": args.reasoning_effort or None,
             "seed": args.seed,
             "max_tokens_override": args.max_tokens or None,
             "temperature_override": args.temperature if args.temperature >= 0 else None,
@@ -181,7 +185,8 @@ def main(argv: list[str] | None = None) -> int:
         tdir.mkdir(parents=True, exist_ok=True)
         max_tokens = args.max_tokens or int(task.get("max_tokens", 24576))
         temperature = args.temperature if args.temperature >= 0 else float(task.get("temperature", 0.7))
-        effort = "high" if args.thinking == "high" else "off"
+        effort = args.reasoning_effort or (
+            "high" if args.thinking == "high" else "off")
         payload = {
             "model": args.model,
             "messages": [
@@ -195,10 +200,12 @@ def main(argv: list[str] | None = None) -> int:
             "seed": args.seed,
             "chat_template_kwargs": {
                 "reasoning_effort": effort,
-                "enable_thinking": args.thinking == "high",
+                "enable_thinking": effort != "off",
             },
         }
-        print(f"=== {tid} ({task['title']}) max_tokens={max_tokens} temp={temperature} thinking={args.thinking}", flush=True)
+        print(f"=== {tid} ({task['title']}) max_tokens={max_tokens} "
+              f"temp={temperature} thinking={args.thinking} effort={effort}",
+              flush=True)
         row: dict[str, Any] = {
             "id": tid,
             "title": task["title"],
@@ -207,7 +214,9 @@ def main(argv: list[str] | None = None) -> int:
             "assistance": task.get("assistance", task.get("level", "A0")),
             "provided": list(task.get("provided") or []),
             "prompt_sha256": hashlib.sha256(task["prompt"].encode()).hexdigest(),
-            "settings": {"max_tokens": max_tokens, "temperature": temperature, "thinking": args.thinking, "seed": args.seed},
+            "settings": {"max_tokens": max_tokens, "temperature": temperature,
+                         "thinking": args.thinking, "reasoning_effort": effort,
+                         "seed": args.seed},
         }
         try:
             data, wall = post_chat(args.base_url, payload, args.timeout)

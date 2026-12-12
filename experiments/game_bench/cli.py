@@ -95,6 +95,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         ("--model", args.model), ("--runtime", args.runtime),
         ("--quant", args.quant), ("--max-tokens", args.max_tokens),
         ("--temperature", args.temperature), ("--thinking", args.thinking),
+        ("--reasoning-effort", args.reasoning_effort),
         ("--timeout", args.timeout),
     ):
         if value is not None:
@@ -207,6 +208,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-tokens", type=int, default=None)
     p.add_argument("--temperature", type=float, default=None)
     p.add_argument("--thinking", default=None, choices=("high", "off"))
+    p.add_argument("--reasoning-effort", default=None,
+                   choices=("xhigh", "high", "medium", "low", "off"))
     p.add_argument("--timeout", type=float, default=None)
     p.add_argument("--no-check", action="store_true")
     p.add_argument("--dry-run", action="store_true")
