@@ -223,10 +223,7 @@ class Teacher:
             "top_p": 0.95,
             "top_k": 20,
             "seed": self.seed,
-            "chat_template_kwargs": {
-                "enable_thinking": False,
-                "reasoning_effort": "off",
-            },
+            "chat_template_kwargs": {"enable_thinking": False},
         }
         started = time.time()
         response = requests.post(self.url, json=payload, timeout=self.timeout)
@@ -410,8 +407,10 @@ def repair_artifact(run_dir: Path | str, task_id: str, out_dir: Path | str,
         attempt_row["candidate_html_sha256"] = _sha256_text(candidate)
 
         try:
+            check_started = time.time()
             checked = check_game(candidate_path.resolve(), spec,
                                  record_dir / f"check-{attempt}")
+            attempt_row["check_wall_s"] = round(time.time() - check_started, 2)
         except Exception as exc:  # noqa: BLE001
             attempt_row["check_error"] = str(exc)[:300]
             attempts.append(attempt_row)
@@ -469,6 +468,8 @@ def repair_artifact(run_dir: Path | str, task_id: str, out_dir: Path | str,
         "final_html_sha256": html_sha,
         "completion_tokens": total_tokens,
         "wall_s": round(total_wall, 2),
+        "check_wall_s": round(sum(float(row.get("check_wall_s") or 0)
+                                  for row in attempts), 2),
         "attempt_rows": attempts,
     }
     _write_json(record_dir / "artifact.json", artifact)
@@ -544,6 +545,8 @@ def _gate_report(results_root: Path, cases: list[tuple[str, str]],
         "completion_tokens": sum(int(a.get("completion_tokens") or 0)
                                  for a in artifacts),
         "wall_s": round(sum(float(a.get("wall_s") or 0) for a in artifacts), 2),
+        "check_wall_s": round(sum(float(a.get("check_wall_s") or 0)
+                                  for a in artifacts), 2),
         "passed_gate": passed_gate,
         "blockers": blockers,
         "artifacts": [

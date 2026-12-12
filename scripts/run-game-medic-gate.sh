@@ -45,7 +45,7 @@ payload = {
     "messages": [{"role": "user", "content": 'Return exactly this JSON object: {"ok": true}'}],
     "max_tokens": 64,
     "temperature": 0.0,
-    "chat_template_kwargs": {"enable_thinking": False, "reasoning_effort": "off"},
+    "chat_template_kwargs": {"enable_thinking": False},
 }
 req = urllib.request.Request(
     f"http://127.0.0.1:{port}/v1/chat/completions",
