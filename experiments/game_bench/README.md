@@ -166,6 +166,10 @@ failure, not silently retried.
 # starts Loom/Facet on :8080, 128k context, f16 KV, MTP n=2
 scripts/run-game-bench.sh --out experiments/game_bench/results/my-run
 
+# Bonsai 2 27B PTQ1_0 on :8897, no-thinking adapter, 40k context
+scripts/run-bonsai-game-bench.sh --suite --seed 1234 \
+  --out experiments/game_bench/results/bonsai-s1234
+
 # or against an already-running server
 hive-venv/bin/python -m experiments.game_bench.run \
   --base-url http://127.0.0.1:8080/v1/chat/completions \

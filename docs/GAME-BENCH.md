@@ -83,6 +83,14 @@ Run it with the Facet/Loom launcher:
 scripts/run-game-bench.sh --out experiments/game_bench/results/my-run
 ```
 
+The Bonsai subject uses its Prism-compatible runtime and a recorded
+no-thinking adapter:
+
+```bash
+scripts/run-bonsai-game-bench.sh --suite --seed 1234 \
+  --out experiments/game_bench/results/bonsai-s1234
+```
+
 Reference run: **4/4 tasks, 11/11 checks each** with Facet Qwen4 35B A4B.
 Playable gallery: [`experiments/game_bench/showcase/index.html`](../experiments/game_bench/showcase/index.html).
 
