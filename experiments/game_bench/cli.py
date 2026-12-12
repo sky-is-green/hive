@@ -199,7 +199,7 @@ def cmd_medic(args: argparse.Namespace) -> int:
 def cmd_freeze(args: argparse.Namespace) -> int:
     from experiments.game_bench import freeze
     argv = ["--results", args.results, "--out", args.out,
-            "--families", args.families]
+            "--families", args.families, "--seeds", args.seeds]
     if args.expect_passed >= 0:
         argv += ["--expect-passed", str(args.expect_passed)]
     return freeze.main(argv)
@@ -339,6 +339,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--results", default=str(RESULTS))
     p.add_argument("--out", default="experiments/game_bench/FROZEN-2.6.json")
     p.add_argument("--families", default="brawler,fighter,platformer,shmup")
+    p.add_argument("--seeds", default="1234,2345,3456",
+                   help="comma-separated seeds; empty means all")
     p.add_argument("--expect-passed", type=int, default=-1)
     p.set_defaults(func=cmd_freeze)
 

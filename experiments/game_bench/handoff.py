@@ -166,7 +166,7 @@ def _report_markdown(freeze_payload: dict, gate: Optional[dict],
         "## Frozen baseline",
         "",
         f"{freeze_payload['summary']['passed']}/{freeze_payload['summary']['tasks']} "
-        f"pass ({freeze_payload['summary']['pass_rate']:.3f}).",
+        f"pass ({freeze_payload['summary']['pass_rate'] if freeze_payload['summary']['pass_rate'] is not None else 'n/a'}).",
         "",
         "| family | level | " + " | ".join(str(seed) for seed in seeds) + " | total |",
         "|---|---|" + "|".join("---:" for _ in seeds) + "|---:|",
@@ -217,15 +217,19 @@ def build_handoff(results_root: Path | str, out_dir: Path | str,
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    freeze_payload = freeze.build_freeze(results_root)
+    freeze_payload = freeze.build_freeze(results_root, seeds=(1234, 2345, 3456))
     (out_dir / "FROZEN-2.6.json").write_text(
         json.dumps(freeze_payload, indent=2) + "\n", encoding="utf-8")
 
-    split_map = {}
-    for row in freeze_payload.get("rows") or []:
-        row_split = _split_for_seed(row.get("seed")) or split
-        if row.get("seed") is not None:
-            split_map[int(row["seed"])] = row_split
+    all_seeds = set()
+    for run in report.load_runs(results_root, benchmark="hive-game-bench-v2"):
+        seed = (run.get("settings") or {}).get("seed")
+        if seed is None:
+            continue
+        if any(task["family"] in freeze.MEDIC_FAMILIES
+               for task in report.summarize(run)["tasks"]):
+            all_seeds.add(int(seed))
+    split_map = {seed: _split_for_seed(seed) or split for seed in all_seeds}
 
     (out_dir / "exports").mkdir(parents=True, exist_ok=True)
     export.export_results(results_root, out_dir / "exports" / "generation.jsonl",
@@ -264,15 +268,10 @@ def build_handoff(results_root: Path | str, out_dir: Path | str,
         "suite_version": freeze_payload.get("suite_version"),
         "families": freeze_payload.get("families"),
         "split": split,
-        "seeds": sorted({row["seed"] for row in freeze_payload.get("rows") or []
-                         if row.get("seed") is not None}),
+        "seeds": sorted(all_seeds),
         "splits": {
-            name: sorted({row["seed"] for row in freeze_payload.get("rows") or []
-                          if (row.get("seed") is not None
-                              and (_split_for_seed(row.get("seed")) or split) == name)})
-            for name in sorted({(_split_for_seed(row.get("seed")) or split)
-                                for row in freeze_payload.get("rows") or []
-                                if row.get("seed") is not None})
+            name: sorted(seed for seed in all_seeds if split_map[seed] == name)
+            for name in sorted(set(split_map.values()))
         },
         "runs": run_metas,
         "file_count": len(files),

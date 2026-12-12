@@ -247,6 +247,8 @@ def test_freeze_filters_to_medic_families_and_hashes(tmp_path):
     assert row["task_id"] == "brawler-a0"
     assert row["html_sha256"] == hashlib.sha256(b"<html>brawler</html>").hexdigest()
     assert row["checker_version"] == "2.6"
+    assert freeze.build_freeze(tmp_path, seeds=(1234,))["summary"]["tasks"] == 1
+    assert freeze.build_freeze(tmp_path, seeds=(4000,))["summary"]["tasks"] == 0
 
 
 def test_compare_pivots_models_by_family_and_level(tmp_path):

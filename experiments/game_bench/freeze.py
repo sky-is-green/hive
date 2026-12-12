@@ -38,11 +38,15 @@ def _git_commit() -> Optional[str]:
 
 def build_freeze(results_root: Path | str,
                  benchmark: Optional[str] = "hive-game-bench-v2",
-                 families: Iterable[str] = MEDIC_FAMILIES) -> dict:
+                 families: Iterable[str] = MEDIC_FAMILIES,
+                 seeds: Optional[Iterable[int]] = None) -> dict:
     wanted = {str(item) for item in families}
+    wanted_seeds = {int(item) for item in (seeds or [])}
     rows = []
     for run in report_lib.load_runs(results_root, benchmark=benchmark):
         seed = (run.get("settings") or {}).get("seed")
+        if wanted_seeds and seed not in wanted_seeds:
+            continue
         for task in report_lib.summarize(run)["tasks"]:
             if task["family"] not in wanted:
                 continue
@@ -113,10 +117,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--results", default="experiments/game_bench/results")
     ap.add_argument("--out", default="experiments/game_bench/FROZEN-2.6.json")
     ap.add_argument("--families", default=",".join(MEDIC_FAMILIES))
+    ap.add_argument("--seeds", default="1234,2345,3456",
+                    help="comma-separated seeds; empty means all")
     ap.add_argument("--expect-passed", type=int, default=-1)
     args = ap.parse_args(argv)
     families = {item.strip() for item in args.families.split(",") if item.strip()}
-    payload = build_freeze(args.results, families=families)
+    seeds = {int(item) for item in args.seeds.split(",") if item.strip()}
+    payload = build_freeze(args.results, families=families,
+                           seeds=seeds or None)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
