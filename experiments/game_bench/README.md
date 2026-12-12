@@ -53,6 +53,17 @@ The older flat `tasks.json` tasks remain for v1 compatibility. Richer briefs
 that may guide an assisted run live under [`assistant/`](assistant/); they are
 not part of the benchmark matrix.
 
+### v2 families
+
+| family | tests | extra state |
+|---|---|---|
+| brawler | movement, attacks, hits, score, restart | `enemy`, `attacks`, `hits` |
+| fighter | movement, attacks, rounds, timer, restart | `enemy`, `round`, `timer` |
+| platformer | movement, jump, coins, lives, spawn safety | `jumps`, `coins`, `coinsTotal` |
+| puzzle | grid movement, box push, goals, reset | `boxes`, `goals`, `moves`, `pushes`, `solved` |
+| narrative | choices, branching, history, reset | `scene`, `choices`, `chosen`, `history` |
+| shmup | movement, firing, hits, waves, restart | `shots`, `hits`, `score` |
+
 ### First frozen run
 
 `2026-12-11`, seeds `1234/2345/3456`, Facet Qwen4 35B A4B, frozen A0/A1
@@ -74,7 +85,7 @@ The report keeps per-seed cells, across-seed means and standard deviations,
 and the primary failure taxonomy. The pre-recheck JSON preserves the first
 checker pass; `stability.json` records the three-run stability audit.
 
-## Tasks
+## v1 tasks
 
 | id | prompt | style |
 |---|---|---|
@@ -85,7 +96,7 @@ checker pass; `stability.json` records the three-run stability audit.
 
 Each task is one attempt. The brawler's one-shot example is a minimal canvas
 skeleton with the required test API; the task is to turn it into a real game.
-The other three describe the game and the contract without an example.
+The other three v1 tasks describe the game and the contract without an example.
 
 ## Contract
 
@@ -101,6 +112,8 @@ window.__hive = {
       score, attacks, hits, gameOver
       // platformer adds jumps, coins, coinsTotal
       // shmup adds shots
+      // puzzle adds boxes, goals, moves, pushes, solved
+      // narrative uses scene, choices, chosen, history instead of player
     };
   }
 };

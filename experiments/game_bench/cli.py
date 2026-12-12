@@ -190,7 +190,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_manifest)
 
     p = sub.add_parser("run", help="generate and check suite tasks")
-    p.add_argument("--family", default="", help="brawler/fighter/platformer/shmup")
+    p.add_argument("--family", default="",
+                   help="brawler/fighter/narrative/platformer/puzzle/shmup")
     p.add_argument("--level", default="", help="assistance level (A0/A1)")
     p.add_argument("--task", default="", help="one task id")
     p.add_argument("--seed", type=int, default=1234)
