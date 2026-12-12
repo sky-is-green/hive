@@ -78,6 +78,61 @@ def _copy_gate(gate_dir: Optional[Path], out_dir: Path) -> None:
             shutil.copy2(source, out_dir / "exports" / name)
 
 
+def _readme_markdown() -> str:
+    return """# Game Medic handoff package
+
+This directory is the data-lane response to `GAME-MEDIC-DATA-HANDOFF.md`.
+It contains frozen test artifacts, the generation export, the teacher gate,
+and per-attempt repair records. It contains **no training data conversion** and
+no model.
+
+## Contents
+
+| path | meaning |
+|---|---|
+| `FROZEN-2.6.json` | 24 arcade artifacts with prompt/HTML hashes and labels |
+| `runs/` | copied raw run directories |
+| `exports/generation.jsonl` | one row per task, `split=test` |
+| `exports/repairs-attempts.jsonl` | one row per teacher attempt |
+| `exports/repairs-artifacts.jsonl` | one row per repaired artifact |
+| `repairs/<record-id>/` | request, responses, candidates, checks, diff |
+| `GATE-2.6.json` | six-failure gate metrics |
+| `REPORT.md` | per-family/level baseline and gate results |
+| `manifest.json` | file hashes and run metadata |
+
+## Generation field mapping
+
+| field | source |
+|---|---|
+| `model`, `runtime`, `quant` | `report.json` model metadata |
+| `task_id`, `family`, `level` | frozen suite task |
+| `seed` | run settings |
+| `prompt_sha256` | frozen task prompt |
+| `checker_version` | frozen checker |
+| `passed`, `score`, `checks` | checker `2.6` |
+| `failure_category`, `failed_checks` | checker taxonomy |
+| `check_details`, `page_errors`, `console_errors` | checker evidence |
+| `html`, `html_sha256` | generated artifact |
+| `split` | `test` for the frozen seeds |
+
+Older Facet runs predate runtime/quant metadata; those fields are null and the
+deviation is recorded in `manifest.json`.
+
+## Reproduce
+
+```sh
+python -m experiments.game_bench.cli freeze \
+  --out FROZEN-2.6.json --expect-passed 18
+python -m experiments.game_bench.cli medic --out . \
+  --base-url http://127.0.0.1:8080/v1/chat/completions
+python -m experiments.game_bench.cli handoff --out . --gate-dir .
+```
+
+The teacher gate stops if fewer than 2/6 repairs succeed in one turn or
+patch-apply is below 80%. See `GATE-2.6.json` for the result.
+"""
+
+
 def _report_markdown(freeze_payload: dict, gate: Optional[dict],
                      deviations: list[str]) -> str:
     rows = freeze_payload.get("rows") or []
@@ -176,6 +231,7 @@ def build_handoff(results_root: Path | str, out_dir: Path | str,
 
     (out_dir / "REPORT.md").write_text(
         _report_markdown(freeze_payload, gate, deviations), encoding="utf-8")
+    (out_dir / "README.md").write_text(_readme_markdown(), encoding="utf-8")
 
     files = sorted(path for path in out_dir.rglob("*")
                    if path.is_file() and path.name != "manifest.json")
