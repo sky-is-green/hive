@@ -74,6 +74,13 @@ def test_cli_list_validate_and_dry_run(capsys):
     assert payload["tasks"][0]["id"] == "brawler-a0"
     assert payload["tasks"][0]["provided"] == ["brief"]
 
+    assert cli.main(["run", "--families", "brawler,fighter",
+                     "--dry-run"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert len(payload["tasks"]) == 4
+    assert {task["family"] for task in payload["tasks"]} == {
+        "brawler", "fighter"}
+
 
 def test_report_aggregates_by_family_and_level(tmp_path):
     run = tmp_path / "run-a"

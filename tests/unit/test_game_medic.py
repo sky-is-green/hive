@@ -129,6 +129,21 @@ def test_handoff_packages_freeze_generation_runs_and_manifest(tmp_path):
     assert manifest["sha256"]["FROZEN-2.6.json"]
 
 
+def test_repair_run_never_calls_the_teacher_on_a_passing_game(tmp_path):
+    run = tmp_path / "run-a"
+    run.mkdir()
+    (run / "report.json").write_text(json.dumps({
+        "checker_version": "2.6",
+        "settings": {"seed": 1234},
+        "tasks": [{"id": "brawler-a0", "family": "brawler", "level": "A0",
+                   "passed": True, "checks": {"loads": True}}],
+    }), encoding="utf-8")
+    teacher = medic.Teacher("http://example.invalid")
+    payload = medic.repair_run(run, tmp_path / "out", teacher)
+    assert payload["failures"] == 0 and payload["repaired"] == 0
+    assert (tmp_path / "out" / "exports" / "repairs-attempts.jsonl").is_file()
+
+
 def test_gate_metrics_count_patch_apply_and_not_rewrite_fallbacks():
     artifacts = [
         {"accepted": True, "attempts": 1, "completion_tokens": 100,

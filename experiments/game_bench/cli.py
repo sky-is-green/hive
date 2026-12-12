@@ -83,6 +83,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     argv = ["--suite"]
     if args.family:
         argv += ["--family", args.family]
+    if args.families:
+        argv += ["--families", args.families]
     if args.level:
         argv += ["--level", args.level]
     if args.task:
@@ -245,6 +247,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("run", help="generate and check suite tasks")
     p.add_argument("--family", default="",
                    help="brawler/fighter/narrative/platformer/puzzle/shmup")
+    p.add_argument("--families", default="",
+                   help="comma-separated family filter")
     p.add_argument("--level", default="", help="assistance level (A0/A1)")
     p.add_argument("--task", default="", help="one task id")
     p.add_argument("--seed", type=int, default=1234)

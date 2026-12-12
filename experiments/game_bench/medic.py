@@ -476,6 +476,53 @@ def repair_artifact(run_dir: Path | str, task_id: str, out_dir: Path | str,
     return artifact
 
 
+def _write_repair_exports(out_dir: Path, artifacts: list[dict[str, Any]]) -> None:
+    attempt_rows = []
+    artifact_rows = []
+    for artifact in artifacts:
+        base = {key: value for key, value in artifact.items()
+                if key != "attempt_rows"}
+        artifact_rows.append(base)
+        for row in artifact.get("attempt_rows") or []:
+            attempt_rows.append({**base, **row})
+    exports = out_dir / "exports"
+    exports.mkdir(parents=True, exist_ok=True)
+    _write_jsonl(exports / "repairs-attempts.jsonl", attempt_rows)
+    _write_jsonl(exports / "repairs-artifacts.jsonl", artifact_rows)
+
+
+def repair_run(run_dir: Path | str, out_dir: Path | str, teacher: Teacher,
+               max_attempts: int = 3) -> dict[str, Any]:
+    """Repair every failing task in one run. Never calls the teacher on a pass."""
+    run_dir = Path(run_dir).resolve()
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    report = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
+    artifacts = []
+    for task in report.get("tasks") or []:
+        if task.get("passed"):
+            continue
+        print(f"=== {run_dir.name}/{task.get('id')}", flush=True)
+        artifact = repair_artifact(run_dir, task.get("id"), out_dir, teacher,
+                                   max_attempts=max_attempts)
+        artifacts.append(artifact)
+        print(f"  {artifact['label']} attempts={artifact.get('attempts')} "
+              f"accepted={artifact.get('accepted')}", flush=True)
+    _write_repair_exports(out_dir, artifacts)
+    payload = {
+        "schema": "game_medic_run_repairs.v1",
+        "run": run_dir.name,
+        "seed": (report.get("settings") or {}).get("seed"),
+        "checker_version": report.get("checker_version") or CHECKER_VERSION,
+        "failures": len(artifacts),
+        "repaired": sum(1 for a in artifacts if a.get("accepted")),
+        "artifacts": [{key: value for key, value in a.items()
+                       if key != "attempt_rows"} for a in artifacts],
+    }
+    _write_json(out_dir / "RUN-REPAIRS.json", payload)
+    return payload
+
+
 def default_gate_cases(results_root: Path | str) -> list[tuple[str, str]]:
     return [
         ("2026-12-11-suite-a0a1-s1234", "brawler-a0"),
@@ -573,18 +620,7 @@ def gate(results_root: Path | str, out_dir: Path | str, teacher: Teacher,
         artifacts.append(artifact)
         print(f"  {artifact['label']} attempts={artifact.get('attempts')} "
               f"accepted={artifact.get('accepted')}", flush=True)
-    attempt_rows = []
-    artifact_rows = []
-    for artifact in artifacts:
-        base = {key: value for key, value in artifact.items()
-                if key != "attempt_rows"}
-        artifact_rows.append(base)
-        for row in artifact.get("attempt_rows") or []:
-            attempt_rows.append({**base, **row})
-    exports = out_dir / "exports"
-    exports.mkdir(parents=True, exist_ok=True)
-    _write_jsonl(exports / "repairs-attempts.jsonl", attempt_rows)
-    _write_jsonl(exports / "repairs-artifacts.jsonl", artifact_rows)
+    _write_repair_exports(out_dir, artifacts)
     report = _gate_report(results_root, cases, artifacts, teacher, max_attempts)
     _write_json(out_dir / "GATE-2.6.json", report)
     return report
@@ -614,6 +650,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                                  max_attempts=args.max_attempts)
         print(json.dumps(report, indent=2))
         return 0 if report.get("accepted") else 1
+    if args.run:
+        payload = repair_run(args.run, args.out, teacher,
+                             max_attempts=args.max_attempts)
+        print(json.dumps(payload, indent=2))
+        return 0
     payload = gate(args.results, args.out, teacher,
                    max_attempts=args.max_attempts)
     print(json.dumps(payload, indent=2))

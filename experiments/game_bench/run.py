@@ -99,6 +99,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--suite", action="store_true",
                     help="use the frozen v2 suite instead of tasks.json")
     ap.add_argument("--family", default="", help="suite family filter")
+    ap.add_argument("--families", default="",
+                    help="comma-separated suite family filter")
     ap.add_argument("--level", default="", help="suite level filter (A0/A1)")
     ap.add_argument("--task", default="", help="one suite task id")
     ap.add_argument("--dry-run", action="store_true",
@@ -107,7 +109,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     suite_manifest = None
-    suite_mode = args.suite or args.family or args.level or args.task
+    suite_mode = (args.suite or args.family or args.families
+                  or args.level or args.task)
     if suite_mode:
         from experiments.game_bench.suite import SuiteError, load_suite
 
@@ -118,9 +121,16 @@ def main(argv: list[str] | None = None) -> int:
         errors = suite.validate()
         if errors:
             raise SystemExit("suite validation failed:\n  " + "\n  ".join(errors))
-        selected = suite.select(family=args.family or None,
+        wanted_families = {item.strip() for item in args.families.split(",")
+                           if item.strip()}
+        if args.family:
+            wanted_families.add(args.family)
+        selected = suite.select(family=None if wanted_families else (args.family or None),
                                 level=args.level or None,
                                 task_id=args.task or None)
+        if wanted_families:
+            selected = [task for task in selected
+                        if task.family in wanted_families]
         if args.tasks:
             wanted = {x.strip() for x in args.tasks.split(",") if x.strip()}
             selected = [task for task in selected if task.id in wanted]
