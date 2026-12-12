@@ -167,9 +167,10 @@ failure, not silently retried.
 # starts Loom/Facet on :8080, 128k context, f16 KV, MTP n=2
 scripts/run-game-bench.sh --out experiments/game_bench/results/my-run
 
-# Bonsai 2 27B PTQ1_0 on :8897, no-thinking adapter, 40k context
-scripts/run-bonsai-game-bench.sh --suite --seed 1234 \
-  --out experiments/game_bench/results/bonsai-s1234
+# Bonsai is deferred: this launcher exists, but the current scion build falls
+# back to CPU. Do not run the matrix until it offloads PTQ1_0 on the GPU.
+# scripts/run-bonsai-game-bench.sh --suite --seed 1234 \
+#   --out experiments/game_bench/results/bonsai-s1234
 
 # or against an already-running server
 hive-venv/bin/python -m experiments.game_bench.run \

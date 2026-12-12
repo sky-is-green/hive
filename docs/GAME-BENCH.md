@@ -83,10 +83,12 @@ Run it with the Facet/Loom launcher:
 scripts/run-game-bench.sh --out experiments/game_bench/results/my-run
 ```
 
-The Bonsai subject uses its Prism-compatible runtime and a recorded
-no-thinking adapter:
+Bonsai is deferred: the available Prism-compatible runtime fell back to CPU,
+so the full matrix was not practical. The launcher is kept for a future GPU
+runtime:
 
 ```bash
+# deferred until the runtime offloads PTQ1_0
 scripts/run-bonsai-game-bench.sh --suite --seed 1234 \
   --out experiments/game_bench/results/bonsai-s1234
 ```

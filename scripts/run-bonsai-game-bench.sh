@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Launch the Bonsai 2 27B PTQ1_0 subject and run the Game Bench.
 #
+# DEFERRED (2026-12-12): the available scion-llama HIP build fell back to CPU
+# for this model (no GPU offload), and the first matrix task did not finish in
+# 54 minutes. Do not use this launcher for a matrix until a runtime offloads
+# PTQ1_0 on the GPU.
+#
 # Requires the Prism-compatible llama.cpp build that defines PTQ1_0. Override
 # BONSAI_BIN / BONSAI_MODEL if they live elsewhere. Bonsai runs no-thinking:
 # its xhigh thinking mode consumed the entire output budget on reasoning in the
