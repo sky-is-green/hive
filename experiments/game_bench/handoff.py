@@ -146,6 +146,7 @@ no model.
 | `exports/repairs-artifacts.jsonl` | one row per repaired artifact |
 | `repairs-test/<record-id>/` | gate repairs only; never train on these |
 | `repairs-train/<record-id>/` | train repairs only |
+| `repairs-validation/<record-id>/` | validation repairs only |
 | `GATE-2.6.json` | six-failure gate metrics |
 | `GATE-ANALYSIS.md` | why the four gate repairs failed |
 | `REPORT.md` | per-family/level baseline and gate results |
@@ -184,7 +185,8 @@ patch-apply is below 80%. See `GATE-2.6.json` for the result.
 """
 
 
-def _copy_train_repairs(repair_root: Optional[Path], out_dir: Path) -> None:
+def _copy_repairs(repair_root: Optional[Path], out_dir: Path,
+                  subdir: str) -> None:
     if repair_root is None or not repair_root.is_dir():
         return
     repair_root = repair_root.resolve()
@@ -193,7 +195,7 @@ def _copy_train_repairs(repair_root: Optional[Path], out_dir: Path) -> None:
     for record in sorted(repair_root.glob("*/repairs/*")):
         if not record.is_dir():
             continue
-        destination = out_dir / "repairs-train" / record.name
+        destination = out_dir / subdir / record.name
         if destination.exists():
             shutil.rmtree(destination)
         shutil.copytree(record, destination)
@@ -348,17 +350,21 @@ def _report_markdown(freeze_payload: dict, gate: Optional[dict],
             for category, count in sorted(cell["failure_categories"].items()):
                 lines.append(f"| {name} | {category} | {count} |")
     if repairs:
-        lines += ["", "## Train teacher repairs", "",
-                  f"Artifacts: {repairs['artifacts']}  ",
-                  f"Accepted: {repairs['accepted']}  ",
-                  f"Labels: {json.dumps(repairs['labels'], sort_keys=True)}  ",
-                  f"One-turn: {repairs['one_turn']}  ",
-                  f"Two-turn: {repairs['two_turn']}  ",
-                  f"Patch apply: {repairs['patch_applied']}/"
-                  f"{repairs['patch_attempts']} ({repairs['patch_apply_rate']})  ",
-                  f"Regressions: {repairs['regressions']}  ",
-                  f"Completion tokens: {repairs['completion_tokens']}  ",
-                  f"Wall time: {repairs['wall_s']} s"]
+        for name, summary in sorted(repairs.items()):
+            if not summary:
+                continue
+            lines += ["", f"## {name.title()} teacher repairs", "",
+                      f"Artifacts: {summary['artifacts']}  ",
+                      f"Accepted: {summary['accepted']}  ",
+                      f"Labels: {json.dumps(summary['labels'], sort_keys=True)}  ",
+                      f"One-turn: {summary['one_turn']}  ",
+                      f"Two-turn: {summary['two_turn']}  ",
+                      f"Patch apply: {summary['patch_applied']}/"
+                      f"{summary['patch_attempts']} "
+                      f"({summary['patch_apply_rate']})  ",
+                      f"Regressions: {summary['regressions']}  ",
+                      f"Completion tokens: {summary['completion_tokens']}  ",
+                      f"Wall time: {summary['wall_s']} s"]
     if gate:
         lines += ["", "## Teacher gate", "",
                   f"Gate: {'PASS' if gate.get('passed_gate') else 'FAIL'}  ",
@@ -388,6 +394,7 @@ def _report_markdown(freeze_payload: dict, gate: Optional[dict],
 def build_handoff(results_root: Path | str, out_dir: Path | str,
                   gate_dir: Optional[Path | str] = None,
                   train_repairs_dir: Optional[Path | str] = None,
+                  validation_repairs_dir: Optional[Path | str] = None,
                   split: str = "test") -> dict:
     results_root = Path(results_root).resolve()
     out_dir = Path(out_dir).resolve()
@@ -416,11 +423,16 @@ def build_handoff(results_root: Path | str, out_dir: Path | str,
     run_metas = _copy_runs(results_root, out_dir)
     if gate_dir is not None:
         _copy_gate(Path(gate_dir), out_dir)
+    repairs = {}
     if train_repairs_dir is not None:
-        _copy_train_repairs(Path(train_repairs_dir), out_dir)
+        _copy_repairs(Path(train_repairs_dir), out_dir, "repairs-train")
+        repairs["train"] = _repair_summary(Path(train_repairs_dir))
+    if validation_repairs_dir is not None:
+        _copy_repairs(Path(validation_repairs_dir), out_dir,
+                      "repairs-validation")
+        repairs["validation"] = _repair_summary(
+            Path(validation_repairs_dir))
     _stamp_repair_splits(out_dir)
-    repairs = (_repair_summary(Path(train_repairs_dir))
-               if train_repairs_dir is not None else None)
 
     gate = None
     gate_path = out_dir / "GATE-2.6.json"
@@ -481,12 +493,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--gate-dir", default="")
     ap.add_argument("--train-repairs-dir", default="")
+    ap.add_argument("--validation-repairs-dir", default="")
     ap.add_argument("--split", default="test")
     args = ap.parse_args(argv)
-    manifest = build_handoff(args.results, args.out,
-                             gate_dir=args.gate_dir or None,
-                             train_repairs_dir=args.train_repairs_dir or None,
-                             split=args.split)
+    manifest = build_handoff(
+        args.results, args.out,
+        gate_dir=args.gate_dir or None,
+        train_repairs_dir=args.train_repairs_dir or None,
+        validation_repairs_dir=args.validation_repairs_dir or None,
+        split=args.split)
     print(json.dumps({key: manifest[key] for key in
                       ("split", "seeds", "file_count", "deviations")}, indent=2))
     return 0
