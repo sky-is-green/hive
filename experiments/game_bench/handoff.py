@@ -221,6 +221,25 @@ def _copy_train_repairs(repair_root: Optional[Path], out_dir: Path) -> None:
             encoding="utf-8")
 
 
+def _stamp_repair_splits(out_dir: Path) -> None:
+    for name in ("repairs-attempts.jsonl", "repairs-artifacts.jsonl"):
+        path = out_dir / "exports" / name
+        if not path.is_file():
+            continue
+        rows = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            split = _split_for_seed(row.get("seed"))
+            if split:
+                row["split"] = split
+            rows.append(row)
+        path.write_text(
+            "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
+            encoding="utf-8")
+
+
 def _repair_summary(out_dir: Path) -> Optional[dict]:
     artifacts_path = out_dir / "exports" / "repairs-artifacts.jsonl"
     attempts_path = out_dir / "exports" / "repairs-attempts.jsonl"
@@ -397,6 +416,7 @@ def build_handoff(results_root: Path | str, out_dir: Path | str,
         _copy_gate(Path(gate_dir), out_dir)
     if train_repairs_dir is not None:
         _copy_train_repairs(Path(train_repairs_dir), out_dir)
+    _stamp_repair_splits(out_dir)
     repairs = (_repair_summary(Path(train_repairs_dir))
                if train_repairs_dir is not None else None)
 
