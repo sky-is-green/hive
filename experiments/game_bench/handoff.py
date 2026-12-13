@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -53,6 +54,40 @@ def _run_meta(run: dict) -> dict:
         "checker_version": run.get("checker_version"),
         "suite_version": run.get("suite_version"),
     }
+
+
+def _generation_summary(results_root: Path) -> dict:
+    splits: dict[str, dict] = {}
+    for run in report.load_runs(results_root, benchmark="hive-game-bench-v2"):
+        seed = (run.get("settings") or {}).get("seed")
+        if seed is None:
+            continue
+        tasks = [task for task in report.summarize(run)["tasks"]
+                 if task["family"] in freeze.MEDIC_FAMILIES]
+        if not tasks:
+            continue
+        name = _split_for_seed(seed) or "unknown"
+        cell = splits.setdefault(name, {
+            "seeds": set(), "tasks": 0, "passed": 0,
+            "by_family_level": {}, "failure_categories": Counter(),
+        })
+        cell["seeds"].add(int(seed))
+        for task in tasks:
+            cell["tasks"] += 1
+            cell["passed"] += 1 if task["passed"] else 0
+            key = f"{task['family']}/{task['level']}"
+            level = cell["by_family_level"].setdefault(
+                key, {"tasks": 0, "passed": 0})
+            level["tasks"] += 1
+            level["passed"] += 1 if task["passed"] else 0
+            if task.get("failure_category"):
+                cell["failure_categories"][task["failure_category"]] += 1
+    for cell in splits.values():
+        cell["seeds"] = sorted(cell["seeds"])
+        cell["pass_rate"] = (round(cell["passed"] / cell["tasks"], 4)
+                             if cell["tasks"] else None)
+        cell["failure_categories"] = dict(cell["failure_categories"])
+    return splits
 
 
 def _copy_runs(results_root: Path, out_dir: Path) -> list[dict]:
@@ -147,8 +182,90 @@ patch-apply is below 80%. See `GATE-2.6.json` for the result.
 """
 
 
+def _copy_train_repairs(repair_root: Optional[Path], out_dir: Path) -> None:
+    if repair_root is None or not repair_root.is_dir():
+        return
+    repair_root = repair_root.resolve()
+    if repair_root == out_dir.resolve():
+        return
+    for record in sorted(repair_root.glob("*/repairs/*")):
+        if not record.is_dir():
+            continue
+        destination = out_dir / "repairs" / record.name
+        if destination.exists():
+            shutil.rmtree(destination)
+        shutil.copytree(record, destination)
+    exports = out_dir / "exports"
+    exports.mkdir(parents=True, exist_ok=True)
+    for name in ("repairs-attempts.jsonl", "repairs-artifacts.jsonl"):
+        incoming = repair_root / "exports" / name
+        if not incoming.is_file():
+            continue
+        current = exports / name
+        rows = []
+        seen = set()
+        for path in (current, incoming):
+            if not path.is_file():
+                continue
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                key = (row.get("record_id"), row.get("attempt"))
+                if key in seen:
+                    continue
+                seen.add(key)
+                rows.append(row)
+        current.write_text(
+            "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
+            encoding="utf-8")
+
+
+def _repair_summary(out_dir: Path) -> Optional[dict]:
+    artifacts_path = out_dir / "exports" / "repairs-artifacts.jsonl"
+    attempts_path = out_dir / "exports" / "repairs-attempts.jsonl"
+    if not artifacts_path.is_file():
+        return None
+    artifacts = [json.loads(line) for line in
+                 artifacts_path.read_text(encoding="utf-8").splitlines()
+                 if line.strip()]
+    attempts = []
+    if attempts_path.is_file():
+        attempts = [json.loads(line) for line in
+                    attempts_path.read_text(encoding="utf-8").splitlines()
+                    if line.strip()]
+    labels = Counter(str(item.get("label")) for item in artifacts)
+    accepted = [item for item in artifacts if item.get("accepted")]
+    patch_attempts = patch_applied = regressions = 0
+    for row in attempts:
+        if row.get("action") == "patch":
+            patch_attempts += 1
+            if (row.get("apply") or {}).get("ok"):
+                patch_applied += 1
+        if row.get("regressions"):
+            regressions += 1
+    return {
+        "artifacts": len(artifacts),
+        "accepted": len(accepted),
+        "labels": dict(labels),
+        "one_turn": sum(1 for item in accepted if item.get("attempts") == 1),
+        "two_turn": sum(1 for item in accepted
+                        if (item.get("attempts") or 99) <= 2),
+        "patch_attempts": patch_attempts,
+        "patch_applied": patch_applied,
+        "patch_apply_rate": (round(patch_applied / patch_attempts, 4)
+                             if patch_attempts else None),
+        "regressions": regressions,
+        "completion_tokens": sum(int(item.get("completion_tokens") or 0)
+                                 for item in artifacts),
+        "wall_s": round(sum(float(item.get("wall_s") or 0)
+                            for item in artifacts), 2),
+    }
+
+
 def _report_markdown(freeze_payload: dict, gate: Optional[dict],
-                     deviations: list[str]) -> str:
+                     deviations: list[str], generation: Optional[dict] = None,
+                     repairs: Optional[dict] = None) -> str:
     rows = freeze_payload.get("rows") or []
     seeds = sorted({row["seed"] for row in rows if row.get("seed") is not None})
     grouped: dict[tuple, dict] = {}
@@ -184,6 +301,43 @@ def _report_markdown(freeze_payload: dict, gate: Optional[dict],
             f"| {failure['run']} | {failure['task_id']} | "
             f"{failure.get('failure_category') or '—'} | "
             f"{', '.join(failure.get('failed_checks') or [])} |")
+    if generation:
+        lines += ["", "## Generation sets", "",
+                  "| split | seeds | tasks | pass | rate |",
+                  "|---|---:|---:|---:|---:|"]
+        for name, cell in sorted(generation.items()):
+            lines.append(
+                f"| {name} | {len(cell['seeds'])} | {cell['tasks']} | "
+                f"{cell['passed']} | {cell['pass_rate']} |")
+        lines += ["", "### By family/level", "",
+                  "| split | family | level | pass | tasks | rate |",
+                  "|---|---|---|---:|---:|---:|"]
+        for name, cell in sorted(generation.items()):
+            for key, level in sorted(cell["by_family_level"].items()):
+                family, level_name = key.split("/", 1)
+                rate = (round(level["passed"] / level["tasks"], 4)
+                        if level["tasks"] else None)
+                lines.append(
+                    f"| {name} | {family} | {level_name} | "
+                    f"{level['passed']} | {level['tasks']} | {rate} |")
+        lines += ["", "### Failure categories", "",
+                  "| split | category | count |",
+                  "|---|---|---:|"]
+        for name, cell in sorted(generation.items()):
+            for category, count in sorted(cell["failure_categories"].items()):
+                lines.append(f"| {name} | {category} | {count} |")
+    if repairs:
+        lines += ["", "## Train teacher repairs", "",
+                  f"Artifacts: {repairs['artifacts']}  ",
+                  f"Accepted: {repairs['accepted']}  ",
+                  f"Labels: {json.dumps(repairs['labels'], sort_keys=True)}  ",
+                  f"One-turn: {repairs['one_turn']}  ",
+                  f"Two-turn: {repairs['two_turn']}  ",
+                  f"Patch apply: {repairs['patch_applied']}/"
+                  f"{repairs['patch_attempts']} ({repairs['patch_apply_rate']})  ",
+                  f"Regressions: {repairs['regressions']}  ",
+                  f"Completion tokens: {repairs['completion_tokens']}  ",
+                  f"Wall time: {repairs['wall_s']} s"]
     if gate:
         lines += ["", "## Teacher gate", "",
                   f"Gate: {'PASS' if gate.get('passed_gate') else 'FAIL'}  ",
@@ -212,6 +366,7 @@ def _report_markdown(freeze_payload: dict, gate: Optional[dict],
 
 def build_handoff(results_root: Path | str, out_dir: Path | str,
                   gate_dir: Optional[Path | str] = None,
+                  train_repairs_dir: Optional[Path | str] = None,
                   split: str = "test") -> dict:
     results_root = Path(results_root).resolve()
     out_dir = Path(out_dir).resolve()
@@ -236,9 +391,14 @@ def build_handoff(results_root: Path | str, out_dir: Path | str,
                           families=freeze.MEDIC_FAMILIES, split=split,
                           split_map=split_map)
 
+    generation = _generation_summary(results_root)
     run_metas = _copy_runs(results_root, out_dir)
     if gate_dir is not None:
         _copy_gate(Path(gate_dir), out_dir)
+    if train_repairs_dir is not None:
+        _copy_train_repairs(Path(train_repairs_dir), out_dir)
+    repairs = (_repair_summary(Path(train_repairs_dir))
+               if train_repairs_dir is not None else None)
 
     gate = None
     gate_path = out_dir / "GATE-2.6.json"
@@ -255,7 +415,8 @@ def build_handoff(results_root: Path | str, out_dir: Path | str,
         deviations.append("Teacher gate has not been run in this package.")
 
     (out_dir / "REPORT.md").write_text(
-        _report_markdown(freeze_payload, gate, deviations), encoding="utf-8")
+        _report_markdown(freeze_payload, gate, deviations,
+                         generation, repairs), encoding="utf-8")
     (out_dir / "README.md").write_text(_readme_markdown(), encoding="utf-8")
 
     files = sorted(path for path in out_dir.rglob("*")
@@ -274,6 +435,8 @@ def build_handoff(results_root: Path | str, out_dir: Path | str,
             for name in sorted(set(split_map.values()))
         },
         "runs": run_metas,
+        "generation": generation,
+        "repairs": repairs,
         "file_count": len(files),
         "sha256": {str(path.relative_to(out_dir)): _hash_file(path)
                    for path in files},
@@ -291,10 +454,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--results", default="experiments/game_bench/results")
     ap.add_argument("--out", required=True)
     ap.add_argument("--gate-dir", default="")
+    ap.add_argument("--train-repairs-dir", default="")
     ap.add_argument("--split", default="test")
     args = ap.parse_args(argv)
     manifest = build_handoff(args.results, args.out,
                              gate_dir=args.gate_dir or None,
+                             train_repairs_dir=args.train_repairs_dir or None,
                              split=args.split)
     print(json.dumps({key: manifest[key] for key in
                       ("split", "seeds", "file_count", "deviations")}, indent=2))

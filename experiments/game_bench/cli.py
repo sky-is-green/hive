@@ -175,7 +175,9 @@ def cmd_handoff(args: argparse.Namespace) -> int:
     from experiments.game_bench import handoff
     return handoff.main([
         "--results", args.results, "--out", args.out,
-        "--gate-dir", args.gate_dir, "--split", args.split,
+        "--gate-dir", args.gate_dir,
+        "--train-repairs-dir", args.train_repairs_dir,
+        "--split", args.split,
     ])
 
 
@@ -318,6 +320,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--results", default=str(RESULTS))
     p.add_argument("--out", required=True)
     p.add_argument("--gate-dir", default="")
+    p.add_argument("--train-repairs-dir", default="")
     p.add_argument("--split", default="test")
     p.set_defaults(func=cmd_handoff)
 
