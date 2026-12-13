@@ -113,12 +113,12 @@ def _copy_gate(gate_dir: Optional[Path], out_dir: Path) -> None:
     gate_dir = gate_dir.resolve()
     if gate_dir == out_dir.resolve():
         return
-    for name in ("GATE-2.6.json",):
+    for name in ("GATE-2.6.json", "GATE-ANALYSIS.md"):
         source = gate_dir / name
         if source.is_file():
             shutil.copy2(source, out_dir / name)
     if (gate_dir / "repairs").is_dir():
-        shutil.copytree(gate_dir / "repairs", out_dir / "repairs",
+        shutil.copytree(gate_dir / "repairs", out_dir / "repairs-test",
                         dirs_exist_ok=True)
     for name in ("repairs-attempts.jsonl", "repairs-artifacts.jsonl"):
         source = gate_dir / "exports" / name
@@ -144,8 +144,10 @@ no model.
 | `exports/generation.jsonl` | one row per task, `split=test` |
 | `exports/repairs-attempts.jsonl` | one row per teacher attempt |
 | `exports/repairs-artifacts.jsonl` | one row per repaired artifact |
-| `repairs/<record-id>/` | request, responses, candidates, checks, diff |
+| `repairs-test/<record-id>/` | gate repairs only; never train on these |
+| `repairs-train/<record-id>/` | train repairs only |
 | `GATE-2.6.json` | six-failure gate metrics |
+| `GATE-ANALYSIS.md` | why the four gate repairs failed |
 | `REPORT.md` | per-family/level baseline and gate results |
 | `manifest.json` | file hashes and run metadata |
 
@@ -191,7 +193,7 @@ def _copy_train_repairs(repair_root: Optional[Path], out_dir: Path) -> None:
     for record in sorted(repair_root.glob("*/repairs/*")):
         if not record.is_dir():
             continue
-        destination = out_dir / "repairs" / record.name
+        destination = out_dir / "repairs-train" / record.name
         if destination.exists():
             shutil.rmtree(destination)
         shutil.copytree(record, destination)
@@ -433,6 +435,10 @@ def build_handoff(results_root: Path | str, out_dir: Path | str,
             "are null in the source reports and generation export.")
     if gate is None:
         deviations.append("Teacher gate has not been run in this package.")
+    if "validation" not in generation:
+        deviations.append(
+            "No validation split is included; validation seeds 4100-4109 "
+            "(or 4100-4104) still need to be generated.")
 
     (out_dir / "REPORT.md").write_text(
         _report_markdown(freeze_payload, gate, deviations,
