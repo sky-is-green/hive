@@ -460,6 +460,11 @@ def build_handoff(results_root: Path | str, out_dir: Path | str,
         deviations.append(
             "No validation split is included; validation seeds 4100-4109 "
             "(or 4100-4104) still need to be generated.")
+    test_seeds = (generation.get("test") or {}).get("seeds") or []
+    if any(seed not in (1234, 2345, 3456) for seed in test_seeds):
+        deviations.append(
+            "Extra test seeds have generation rows but no teacher repair "
+            "traces; they are evaluation-only.")
 
     (out_dir / "REPORT.md").write_text(
         _report_markdown(freeze_payload, gate, deviations,
