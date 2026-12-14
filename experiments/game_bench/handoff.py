@@ -167,6 +167,11 @@ no model.
 | `html`, `html_sha256` | generated artifact |
 | `split` | `test` for the frozen seeds |
 
+`FROZEN-2.6.json` is the original 24-artifact test lock
+(`1234/2345/3456`). `generation.jsonl` also includes the extra test seeds
+`4200–4204`; filter by `split` and seed if you need the frozen set exactly.
+`repairs-test/` and the gate are evaluation evidence, never training data.
+
 Older Facet runs predate runtime/quant metadata; those fields are null and the
 deviation is recorded in `manifest.json`.
 
