@@ -204,6 +204,10 @@ def _copy_repairs(repair_root: Optional[Path], out_dir: Path,
         if destination.exists():
             shutil.rmtree(destination)
         shutil.copytree(record, destination)
+    for name in ("TRAIN-REPAIR-ANALYSIS.md", "VALIDATION-REPAIR-ANALYSIS.md"):
+        analysis = repair_root / name
+        if analysis.is_file():
+            shutil.copy2(analysis, out_dir / name)
     exports = out_dir / "exports"
     exports.mkdir(parents=True, exist_ok=True)
     for name in ("repairs-attempts.jsonl", "repairs-artifacts.jsonl"):
