@@ -25,11 +25,7 @@ python -m experiments.game_bench.cli list
 python -m experiments.game_bench.cli validate
 python -m experiments.game_bench.cli run --family brawler --level a0 --dry-run
 python -m experiments.game_bench.cli report --markdown
-python -m experiments.game_bench.cli freeze --out FROZEN-2.6.json --expect-passed 18
 python -m experiments.game_bench.cli stability --run results/<run> --repeat 3
-python -m experiments.game_bench.cli medic --out handoff/ --base-url \
-  http://127.0.0.1:8080/v1/chat/completions
-python -m experiments.game_bench.cli handoff --out handoff/ --gate-dir handoff/
 python -m experiments.game_bench.cli export
 python -m experiments.game_bench.cli compare
 python -m experiments.game_bench.cli discipline
@@ -50,14 +46,6 @@ identity, prompt and HTML hashes, checks, failure category, and usage, plus a
 manifest with the file hash; pass `--model` for a per-model file. `compare`
 pivots results by family/level with one column per model. `discipline` summarizes keyboard input, restart/reset,
 packaging, and measured FPS; FPS is diagnostic, not a gate.
-
-`freeze` locks the four Medic families with prompt/HTML hashes and labels.
-`medic` implements the `game_medic_request.v1` / `game_medic_response.v1`
-teacher contract: exact unique patches, rewrite fallback, strict JSON, recheck
-after every attempt, and regression rejection. It records every attempt under
-`repairs/<record-id>/` and writes a gate result for the six known failures.
-`handoff` assembles the frozen runs, generation export, gate records,
-`REPORT.md`, and a hash manifest into one directory.
 
 First frozen matrix (`2026-12-11` arcade, `2026-12-12` puzzle/narrative; 3
 seeds, Facet Qwen4 35B A4B, checker 2.6): **A0 12/18, A1 16/18 (28/36)**.

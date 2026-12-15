@@ -171,43 +171,6 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_handoff(args: argparse.Namespace) -> int:
-    from experiments.game_bench import handoff
-    return handoff.main([
-        "--results", args.results, "--out", args.out,
-        "--gate-dir", args.gate_dir,
-        "--train-repairs-dir", args.train_repairs_dir,
-        "--validation-repairs-dir", args.validation_repairs_dir,
-        "--split", args.split,
-    ])
-
-
-def cmd_medic(args: argparse.Namespace) -> int:
-    from experiments.game_bench import medic
-    argv = [
-        "--results", args.results, "--out", args.out,
-        "--base-url", args.base_url, "--teacher-model", args.teacher_model,
-        "--temperature", str(args.temperature),
-        "--teacher-seed", str(args.teacher_seed),
-        "--max-tokens", str(args.max_tokens),
-        "--max-attempts", str(args.max_attempts),
-    ]
-    if args.run:
-        argv += ["--run", args.run]
-    if args.task:
-        argv += ["--task", args.task]
-    return medic.main(argv)
-
-
-def cmd_freeze(args: argparse.Namespace) -> int:
-    from experiments.game_bench import freeze
-    argv = ["--results", args.results, "--out", args.out,
-            "--families", args.families, "--seeds", args.seeds]
-    if args.expect_passed >= 0:
-        argv += ["--expect-passed", str(args.expect_passed)]
-    return freeze.main(argv)
-
-
 def cmd_compare(args: argparse.Namespace) -> int:
     runs = report_lib.load_runs(
         args.results, benchmark=None if args.all else "hive-game-bench-v2")
@@ -316,38 +279,6 @@ def build_parser() -> argparse.ArgumentParser:
                    help="markdown is the default; kept for explicit scripts")
     p.add_argument("--out", default="")
     p.set_defaults(func=cmd_report)
-
-    p = sub.add_parser("handoff", help="assemble the Game Medic handoff directory")
-    p.add_argument("--results", default=str(RESULTS))
-    p.add_argument("--out", required=True)
-    p.add_argument("--gate-dir", default="")
-    p.add_argument("--train-repairs-dir", default="")
-    p.add_argument("--validation-repairs-dir", default="")
-    p.add_argument("--split", default="test")
-    p.set_defaults(func=cmd_handoff)
-
-    p = sub.add_parser("medic", help="run the Game Medic teacher repair contract")
-    p.add_argument("--results", default=str(RESULTS))
-    p.add_argument("--out", required=True)
-    p.add_argument("--base-url",
-                   default="http://127.0.0.1:8080/v1/chat/completions")
-    p.add_argument("--teacher-model", default="facet")
-    p.add_argument("--temperature", type=float, default=0.1)
-    p.add_argument("--teacher-seed", type=int, default=7001)
-    p.add_argument("--max-tokens", type=int, default=8192)
-    p.add_argument("--max-attempts", type=int, default=3)
-    p.add_argument("--run", default="")
-    p.add_argument("--task", default="")
-    p.set_defaults(func=cmd_medic)
-
-    p = sub.add_parser("freeze", help="write a checker-version freeze artifact")
-    p.add_argument("--results", default=str(RESULTS))
-    p.add_argument("--out", default="experiments/game_bench/FROZEN-2.6.json")
-    p.add_argument("--families", default="brawler,fighter,platformer,shmup")
-    p.add_argument("--seeds", default="1234,2345,3456",
-                   help="comma-separated seeds; empty means all")
-    p.add_argument("--expect-passed", type=int, default=-1)
-    p.set_defaults(func=cmd_freeze)
 
     p = sub.add_parser("compare", help="pivot family/level results by model")
     p.add_argument("--results", default=str(RESULTS))

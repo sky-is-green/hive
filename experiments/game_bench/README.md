@@ -26,17 +26,10 @@ python -m experiments.game_bench.cli manifest --out /tmp/game-suite.json
 python -m experiments.game_bench.cli run --family brawler --level a0 --dry-run
 python -m experiments.game_bench.cli run --family brawler --level a1 --seed 1234
 python -m experiments.game_bench.cli run --families brawler,fighter,platformer,shmup \
-  --seed 4000 --out results/medic-s4000
+  --seed 5000 --out results/suite-s5000
 python -m experiments.game_bench.cli report --markdown
-python -m experiments.game_bench.cli freeze --out FROZEN-2.6.json --expect-passed 18
 python -m experiments.game_bench.cli recheck --run results/<run>
 python -m experiments.game_bench.cli stability --run results/<run> --repeat 3
-python -m experiments.game_bench.cli medic --out handoff/ --base-url \
-  http://127.0.0.1:8080/v1/chat/completions
-python -m experiments.game_bench.cli medic --run results/medic-s4000 \
-  --out results/medic-s4000-repairs --base-url \
-  http://127.0.0.1:8080/v1/chat/completions
-python -m experiments.game_bench.cli handoff --out handoff/ --gate-dir handoff/
 python -m experiments.game_bench.cli rubric --run results/<run> --task brawler-a0 \
   --reviewer alice --scores 2,3,2,1,2,3
 python -m experiments.game_bench.cli rubric --report
@@ -161,24 +154,6 @@ FPS is sampled as a diagnostic, not a pass gate. `passed` requires the core
 checks; `score` is the fraction of all checks that pass, including `reset`,
 `restart`, and animation. The checker never raises for a bad game: missing API, syntax errors, and
 broken pages become recorded failures.
-
-## Game Medic repair contract
-
-`freeze` writes a reproducible list of the four Medic families: run, seed,
-task, prompt hash, HTML hash, checker version, pass/score, and checks.
-`medic` sends a failing artifact to a teacher as `game_medic_request.v1` and
-expects one `game_medic_response.v1` JSON object.
-
-Allowed actions are `patch` (exact unique search/replace edits), `rewrite`
-(complete HTML fallback), and `no_fix`. Markdown fences and non-JSON responses
-are rejected. Every candidate is rechecked with the frozen checker; a repair is
-accepted only if it passes and no previously passing check regresses. Every
-attempt is written under `repairs/<record-id>/` with the request, raw response,
-parsed response, apply result, candidate, checks before/after, and final diff.
-With `--run` and no `--task`, `medic` repairs every failing task in that run.
-The six-failure gate stops if fewer than 2/6 pass in one turn or patch-apply is
-below 80%. `handoff` packages the frozen runs, generation export, gate records,
-`REPORT.md`, and a manifest of file hashes.
 
 ## Budget
 

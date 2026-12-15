@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
@@ -214,41 +213,6 @@ def test_export_emits_stable_rows_and_manifest(tmp_path):
                                   families=["brawler"], split="test")
     assert split["split"] == "test"
     assert json.loads((tmp_path / "test.jsonl").read_text().splitlines()[0])["split"] == "test"
-
-
-def test_freeze_filters_to_medic_families_and_hashes(tmp_path):
-    from experiments.game_bench import freeze
-
-    run = tmp_path / "run-a"
-    for task_id, body in (("brawler-a0", "<html>brawler</html>"),
-                          ("puzzle-a0", "<html>puzzle</html>")):
-        task = run / task_id
-        task.mkdir(parents=True)
-        (task / "index.html").write_text(body, encoding="utf-8")
-    (run / "report.json").write_text(json.dumps({
-        "benchmark": "hive-game-bench-v2",
-        "model": "test-model",
-        "checker_version": "2.6",
-        "suite_version": 2,
-        "settings": {"seed": 1234},
-        "tasks": [
-            {"id": "brawler-a0", "family": "brawler", "level": "A0",
-             "prompt_sha256": "a" * 64, "passed": True, "score": 1.0,
-             "checks": {"loads": True}},
-            {"id": "puzzle-a0", "family": "puzzle", "level": "A0",
-             "prompt_sha256": "b" * 64, "passed": False, "score": 0.5,
-             "checks": {"loads": False}},
-        ],
-    }), encoding="utf-8")
-    payload = freeze.build_freeze(tmp_path)
-    assert payload["summary"]["tasks"] == 1
-    assert payload["summary"]["passed"] == 1
-    row = payload["rows"][0]
-    assert row["task_id"] == "brawler-a0"
-    assert row["html_sha256"] == hashlib.sha256(b"<html>brawler</html>").hexdigest()
-    assert row["checker_version"] == "2.6"
-    assert freeze.build_freeze(tmp_path, seeds=(1234,))["summary"]["tasks"] == 1
-    assert freeze.build_freeze(tmp_path, seeds=(4000,))["summary"]["tasks"] == 0
 
 
 def test_compare_pivots_models_by_family_and_level(tmp_path):
